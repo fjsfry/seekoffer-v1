@@ -1,3 +1,4 @@
+import { SITE_ROUTES } from './site-contract';
 import { CloudflareApiError, cloudflareRequest } from './cloudflare-api';
 
 export const WORKBENCH_TODO_CATEGORIES = ['申请', '学习', '作业', '工作', '生活', '其他'] as const;
@@ -315,7 +316,7 @@ export function createWorkbenchSyncClient(request: typeof cloudflareRequest) {
   const snapshots = new Map<string, SyncedWorkbench>();
   const queues = new Map<string, Promise<unknown>>();
   async function read(userId: string): Promise<SyncedWorkbench> {
-    const data = await request<RemoteWorkbench | null>('/v1/me/workbench', { headers: { 'X-Workspace-Owner': userId } }, true);
+    const data = await request<RemoteWorkbench | null>(SITE_ROUTES.workbench, { headers: { 'X-Workspace-Owner': userId } }, true);
     if (data && (!Number.isSafeInteger(data.sync_revision) || data.sync_revision < 1)) throw new Error('WORKBENCH_REVISION_INVALID');
     return { revision: data?.sync_revision || 0, state: normalizedState({ completedTodoIds: data?.completed_todo_ids, customTodos: data?.custom_todos, contacts: data?.mentor_contacts }) };
   }
@@ -340,7 +341,7 @@ export function createWorkbenchSyncClient(request: typeof cloudflareRequest) {
           return state;
         }
         try {
-          const result = await request<{ sync_revision: number }>('/v1/me/workbench', {
+          const result = await request<{ sync_revision: number }>(SITE_ROUTES.workbench, {
             method: 'PUT',
             headers: { 'X-Workspace-Owner': userId },
             body: JSON.stringify({ expectedRevision: remote.revision, completed_todo_ids: state.completedTodoIds, custom_todos: state.customTodos, mentor_contacts: state.contacts })

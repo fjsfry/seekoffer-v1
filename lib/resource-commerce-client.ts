@@ -1,3 +1,5 @@
+import { CloudflareApiError, siteRequest } from './site-http';
+
 export type ResourceProduct = {
   id: string;
   slug: string;
@@ -41,7 +43,7 @@ export class ResourceCommerceError extends Error {
   readonly status: number;
   readonly code?: string;
 
-  constructor(status: number, code?: string) {
+  constructor(status: number, code?: string, readonly requestId = '') {
     super(code || 'RESOURCE_COMMERCE_REQUEST_FAILED');
     this.name = 'ResourceCommerceError';
     this.status = status;
@@ -49,25 +51,17 @@ export class ResourceCommerceError extends Error {
   }
 }
 
-function apiOrigin() {
-  const configured = process.env.NEXT_PUBLIC_D1_API_URL;
-  if (configured) return configured.replace(/\/$/, '');
-  if (typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
-    return 'http://127.0.0.1:8787';
+async function request<T>(
+  path: string, init: RequestInit = {},
+  decode: (response: Response) => Promise<T> = response => response.json(),
+  timeoutMs = 12000
+) {
+  try {
+    return await siteRequest(path, init, decode, timeoutMs);
+  } catch (error) {
+    if (error instanceof CloudflareApiError) throw new ResourceCommerceError(error.status, error.code, error.requestId);
+    throw error;
   }
-  throw new ResourceCommerceError(503, 'RESOURCE_API_NOT_CONFIGURED');
-}
-
-async function request<T>(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  if (init.body) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`${apiOrigin()}${path}`, { ...init, headers, signal: init.signal || AbortSignal.timeout(12000) });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new ResourceCommerceError(response.status, body?.error);
-  }
-  return response.json() as Promise<T>;
 }
 
 export function createResourceRequestId() {
@@ -79,7 +73,12 @@ export function saveResourceOrderAccess(orderNo: string, accessToken: string) {
   if (typeof window === 'undefined') return;
   const current = readResourceOrderAccesses();
   const next = [{ orderNo, accessToken, savedAt: new Date().toISOString() }, ...current.filter(item => item.orderNo !== orderNo)].slice(0, 12);
-  window.localStorage.setItem('seekoffer-resource-order-access', JSON.stringify(next));
+  try {
+    window.localStorage.setItem('seekoffer-resource-order-access', JSON.stringify(next));
+    if (readResourceOrderAccess(orderNo)?.accessToken !== accessToken) throw new Error('Missing access');
+  } catch {
+    throw new ResourceCommerceError(0, 'ORDER_RECEIPT_NOT_SAVED');
+  }
 }
 
 export function readResourceOrderAccesses(): Array<{ orderNo: string; accessToken: string; savedAt: string }> {
@@ -100,12 +99,12 @@ export async function readResourceProduct(slug: string) {
   return request<{ product: ResourceProduct }>(`/v1/resources/products/${encodeURIComponent(slug)}`);
 }
 
-export async function createResourceOrder(input: { productSlug: string; contactValue: string; contactType?: 'email' | 'wechat' | 'qq' }) {
+export async function createResourceOrder(input: { requestId: string; productSlug: string; contactValue: string; contactType?: 'email' | 'wechat' | 'qq' }) {
   return request<{ order: ResourceOrder; accessToken: string }>('/v1/resources/orders', {
     method: 'POST',
     body: JSON.stringify({
       productSlug: input.productSlug,
-      requestId: createResourceRequestId(),
+      requestId: input.requestId,
       contactType: input.contactType || 'email',
       contactValue: input.contactValue,
       consent: true,
@@ -121,9 +120,9 @@ export async function createResourcePayment(orderNo: string, accessToken: string
   });
 }
 
-export async function readResourceOrder(orderNo: string, accessToken: string) {
+export async function readResourceOrder(orderNo: string, accessToken: string, signal?: AbortSignal) {
   return request<ResourceOrder>(`/v1/resources/orders/${encodeURIComponent(orderNo)}`, {
-    headers: { 'X-Resource-Access-Token': accessToken }
+    signal, headers: { 'X-Resource-Access-Token': accessToken }
   });
 }
 
@@ -134,17 +133,26 @@ export async function simulateResourcePayment(orderNo: string, accessToken: stri
   });
 }
 
+export function validateResourceDeliveryUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && ['pan.baidu.com', 'yun.baidu.com'].includes(url.hostname) && url.pathname.startsWith('/s/') && !url.username && !url.password && !url.port) return url.href;
+  } catch { /* Invalid links must never navigate the buyer away from the order. */ }
+  throw new ResourceCommerceError(503, 'RESOURCE_EXTERNAL_DELIVERY_NOT_CONFIGURED');
+}
+
 export async function downloadResourceFile(fileId: string, accessToken: string): Promise<{ kind: 'file'; blob: Blob } | { kind: 'external_link'; url: string }> {
   const headers = new Headers({ Accept: '*/*', 'X-Resource-Access-Token': accessToken });
-  const response = await fetch(`${apiOrigin()}/v1/resources/files/${encodeURIComponent(fileId)}`, { headers, signal: AbortSignal.timeout(20000) });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new ResourceCommerceError(response.status, body?.error);
-  }
-  if (response.headers.get('content-type')?.includes('application/json')) {
-    const body = (await response.json().catch(() => null)) as { delivery?: { type?: string; url?: string } } | null;
-    if (body?.delivery?.type === 'external_link' && typeof body.delivery.url === 'string') return { kind: 'external_link', url: body.delivery.url };
-    throw new ResourceCommerceError(503, 'RESOURCE_EXTERNAL_DELIVERY_NOT_CONFIGURED');
-  }
-  return { kind: 'file', blob: await response.blob() };
+  return request(`/v1/resources/files/${encodeURIComponent(fileId)}`, { headers }, async response => {
+    const type = response.headers.get('content-type') || '';
+    if (type.includes('application/json')) {
+      const body = await response.json() as { delivery?: { type?: string; url?: string } };
+      if (body.delivery?.type === 'external_link' && typeof body.delivery.url === 'string') {
+        return { kind: 'external_link' as const, url: validateResourceDeliveryUrl(body.delivery.url) };
+      }
+      throw new ResourceCommerceError(503, 'RESOURCE_EXTERNAL_DELIVERY_NOT_CONFIGURED');
+    }
+    if (type.includes('text/html')) throw new ResourceCommerceError(502, 'INVALID_RESPONSE');
+    return { kind: 'file' as const, blob: await response.blob() };
+  }, 20000);
 }

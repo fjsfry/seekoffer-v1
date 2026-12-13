@@ -38,7 +38,7 @@ const packageMetadata = JSON.parse(
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  distDir: isDesktopSurface ? desktopDistDir : '.next-web',
+  distDir: isDesktopSurface ? desktopDistDir : process.env.NODE_ENV === 'development' ? '.next-web-dev' : '.next-web',
   output: 'export',
   ...(isDesktopSurface ? { devIndicators: false } : {}),
   turbopack: {

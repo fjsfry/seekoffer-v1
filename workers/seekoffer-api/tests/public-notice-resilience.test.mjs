@@ -16,8 +16,8 @@ function fixture(exhausted=false){
  CREATE TABLE main__notices(id TEXT PRIMARY KEY,is_private INTEGER,admin_status TEXT,admin_deleted_at TEXT,catalog_projection TEXT,year INTEGER,publish_date TEXT,tags TEXT);`);
  db.exec(fs.readFileSync(new URL('migrations/d1/snapshot/0013_public_notice_feed.sql',root),'utf8'));
  for(let i=0;i<48;i++)db.prepare('INSERT INTO main__notices VALUES(?,0,\'published\',NULL,?,2026,\'2026-10-08\',\'[]\')').run('notice-'+i,JSON.stringify({summary:{id:'notice-'+i,projectName:'Engineering '+i,year:2026,publishDate:'2026-10-08',deadlineDate:'2026-12-31'},primary:'engineering '+i,sourceRank:i,rawStatus:'报名中'}));
- const key=createHash('sha256').update('public-sql-v1:public-metadata-v3:metadata:global').digest('hex');
- db.prepare('INSERT INTO _notice_query_cache VALUES(?,?,?,?,?)').run(key,'public-metadata-v3',now+3600000,0,JSON.stringify({stats:{total2026:48},sideData:{},facets:{},expiresAt:now+3600000}));
+ const key=createHash('sha256').update('public-sql-v1:public-metadata-v5:metadata:global').digest('hex');
+ db.prepare('INSERT INTO _public_notice_cache VALUES(?,?,?,?,?)').run(key,'public-metadata-v5',now+3600000,0,JSON.stringify({stats:{total2026:48},sideData:{},facets:{},expiresAt:now+3600000}));
  if(exhausted)db.prepare('INSERT INTO _runtime_state VALUES(?,?)').run('d1_scan_budget:v1:'+new Date(now).toISOString().slice(0,10),'2500000');
  const raw={prepare(sql){let values=[];const all=async()=>{queries.push(sql);const results=db.prepare(sql).all(...values);return{results,success:true,meta:{rows_read:/FROM main__notices/.test(sql)?Math.max(results.length,1):1,rows_written:/^(INSERT|UPDATE|DELETE)/.test(sql)?1:0}};};const s={bind(...v){values=v;return s;},all,run:all,async first(column){const row=(await all()).results[0];return column?row?.[column]:row;}};return s;}};
  const budget=createReadBudget(raw,{D1_READ_BUDGET_ENABLED:'true',D1_SCAN_ROWS_PER_DAY:'1500000'});
@@ -62,11 +62,11 @@ test('normal page cache invalidates on moderation version changes',async()=>{
  f.db.exec("UPDATE main__notices SET admin_status='unpublished' WHERE id='notice-0';UPDATE _runtime_state SET value='v2' WHERE key='notice_version'");
  const page=await publicNoticePage(f.core,new URLSearchParams(),f.now+1);
  assert.equal(page.cache.rows,'MISS');assert.equal(page.body.items[0].id,'notice-1');
- assert.equal(f.db.prepare('SELECT count(*) n FROM _public_notice_cache').get().n,1);f.db.close();
+ assert.equal(f.db.prepare('SELECT count(*) n FROM _public_notice_cache WHERE data_version LIKE \'public-rows-v1:%\'').get().n,1);f.db.close();
 });
 
 test('expired aggregate metadata cannot force repeated search scans',async()=>{
- const f=fixture(true);f.db.exec('UPDATE _notice_query_cache SET expires_at=expires_at-7200000');
+ const f=fixture(true);f.db.exec('UPDATE _public_notice_cache SET expires_at=expires_at-7200000');
  const first=await publicNoticePage(f.core,new URLSearchParams('q=engineering'),f.now);
  const second=await publicNoticePage(f.core,new URLSearchParams('q=engineering&page=2'),f.now+1);
  assert.equal(first.body.metadataStale,true);assert.equal(second.cache.count,'HIT');

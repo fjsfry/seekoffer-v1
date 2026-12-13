@@ -1,11 +1,11 @@
 import test from 'node:test';import assert from 'node:assert/strict';import { DatabaseSync } from 'node:sqlite';import { readFileSync } from 'node:fs';
 // @ts-expect-error Migration tool intentionally runs as native ESM.
-import {convertValue,transformRow,batchRows,budgetAllows,assertRemoteTarget,nextD1Reset} from '../../../scripts/migration/transform.mjs';
+import {convertValue,transformRow,batchRows,budgetAllows,assertRemoteTarget,nextD1Reset} from './fixtures/legacy/transform.mjs';
 // @ts-expect-error Native ESM.
-import {importLocalSnapshot} from '../../../scripts/migration/local-import.mjs';
+import {importLocalSnapshot} from './fixtures/legacy/local-import.mjs';
 // @ts-expect-error Native ESM.
-import {clerkIdentityPlan} from '../../../scripts/migration/clerk-import-plan.mjs';
-const schema=readFileSync(new URL('../../../migrations/d1/0001_core_prototype.sql',import.meta.url),'utf8');
+import {clerkIdentityPlan} from './fixtures/legacy/clerk-import-plan.mjs';
+const schema=readFileSync(new URL('./fixtures/legacy/0001_core_prototype.sql',import.meta.url),'utf8');
 test('preserves integer, decimal, NULL, empty text, binary bytes and timestamp origin',()=>{
   assert.equal(convertValue('9223372036854775807','int8'),'9223372036854775807');assert.equal(convertValue('12.3400','numeric'),'12.3400');assert.equal(convertValue(null,'text'),null);assert.equal(convertValue('','text'),'');assert.deepEqual(convertValue('\\x00ff','bytea'),{hex:'00ff'});
   const t=convertValue('2026-09-08T00:01:02+08:00','timestamptz');assert.equal(t.utc,'2026-09-07T16:01:02.000Z');assert.equal(t.raw,'2026-09-08T00:01:02+08:00');

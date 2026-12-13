@@ -1,6 +1,8 @@
 'use client';
 
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useAccessibleModal } from '@/hooks/use-accessible-modal';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -604,15 +606,48 @@ type PostDialogProps = {
 
 function PostDialog(props: PostDialogProps) {
   const { post } = props;
-  return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="offer-dialog-title">
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-[24px] bg-white shadow-2xl sm:rounded-[24px]">
+  const titleId = useId();
+  const reportReasonRef = useRef<HTMLTextAreaElement>(null);
+  const reportTriggerRef = useRef<HTMLButtonElement>(null);
+  const reportWasOpenRef = useRef(props.reportOpen);
+  const requestClose = props.onClose;
+  const { dialogRef, overlayRef, handleModalKeyDown } = useAccessibleModal(requestClose);
+
+  useEffect(() => {
+    if (props.reportOpen) {
+      reportReasonRef.current?.focus({ preventScroll: true });
+    } else if (reportWasOpenRef.current) {
+      reportTriggerRef.current?.focus({ preventScroll: true });
+    }
+    reportWasOpenRef.current = props.reportOpen;
+  }, [props.reportOpen]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      ref={overlayRef}
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+      onKeyDown={handleModalKeyDown}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) requestClose();
+      }}
+      data-modal-overlay="offer-detail"
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-[24px] bg-white shadow-2xl outline-none sm:rounded-[24px]"
+      >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
           <div>
             <div className="text-xs font-semibold text-brand">{post.contentType === 'discussion' ? post.category : `${post.result} · ${post.projectType}`}</div>
-            <h2 id="offer-dialog-title" className="mt-1 line-clamp-1 font-bold text-ink">{post.title || `${post.schoolName} ${post.major}`}</h2>
+            <h2 id={titleId} className="mt-1 line-clamp-1 font-bold text-ink">{post.title || `${post.schoolName} ${post.major}`}</h2>
           </div>
-          <button type="button" onClick={props.onClose} className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200" aria-label="关闭详情">
+          <button type="button" onClick={requestClose} data-modal-initial-focus className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200" aria-label="关闭详情">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -633,22 +668,22 @@ function PostDialog(props: PostDialogProps) {
               {props.followPending ? <Loader2 className="h-4 w-4 animate-spin" /> : props.followed ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
               {props.followed ? '取消关注' : '关注讨论'}
             </button>
-            <button type="button" onClick={props.onReportOpen} className="inline-flex h-10 items-center gap-2 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-600">
+            <button ref={reportTriggerRef} type="button" onClick={props.onReportOpen} aria-expanded={props.reportOpen} aria-controls="offer-report-form" className="inline-flex h-10 items-center gap-2 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-600">
               <Flag className="h-4 w-4" />反馈问题
             </button>
           </div>
 
           {props.reportOpen ? (
-            <form onSubmit={props.onReport} className="rounded-xl border border-rose-100 bg-rose-50/60 p-4">
+            <form id="offer-report-form" onSubmit={props.onReport} className="rounded-xl border border-rose-100 bg-rose-50/60 p-4">
               <label className="text-sm font-semibold text-slate-800" htmlFor="offer-report-reason">请说明需要核查的问题</label>
-              <textarea id="offer-report-reason" value={props.reportReason} onChange={(event) => props.onReportReason(event.target.value)} rows={3} className="mt-2 w-full rounded-xl border border-rose-100 bg-white px-3 py-2 text-sm outline-none focus:border-rose-300" placeholder="例如：内容已经过期、描述与官方通知不一致" />
+              <textarea ref={reportReasonRef} id="offer-report-reason" value={props.reportReason} onChange={(event) => props.onReportReason(event.target.value)} rows={3} className="mt-2 w-full rounded-xl border border-rose-100 bg-white px-3 py-2 text-sm outline-none focus:border-rose-300" placeholder="例如：内容已经过期、描述与官方通知不一致" />
               <button disabled={props.reportPending} className="mt-2 inline-flex h-9 items-center gap-2 rounded-lg bg-rose-600 px-3 text-sm font-semibold text-white disabled:opacity-60">
                 {props.reportPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Flag className="h-4 w-4" />}提交反馈
               </button>
             </form>
           ) : null}
 
-          <div>
+          <div className="desktop-offer-comments">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-ink">交流回复</h3>
               <span className="text-xs text-slate-500">{props.comments.length} 条</span>
@@ -686,7 +721,8 @@ function PostDialog(props: PostDialogProps) {
           {props.actionMessage ? <div className="text-sm font-medium text-brand" role="status">{props.actionMessage}</div> : null}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -700,15 +736,38 @@ function DiscussionDialog({ form, pending, message, onChange, onClose, onSubmit 
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
-  return (
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="discussion-dialog-title">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-[24px] bg-white shadow-2xl sm:rounded-[24px]">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-7">
-          <div><div className="text-xs font-semibold text-brand">讨论广场</div><h2 id="discussion-dialog-title" className="mt-1 text-lg font-bold text-ink">发起一个清晰的问题</h2></div>
-          <button type="button" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500" aria-label="关闭发布讨论"><X className="h-5 w-5" /></button>
+  const titleId = useId();
+  const privacyId = useId();
+  const requestClose = () => { if (!pending) onClose(); };
+  const { dialogRef, overlayRef, handleModalKeyDown } = useAccessibleModal(requestClose);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      ref={overlayRef}
+      className="desktop-discussion-dialog fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+      onKeyDown={handleModalKeyDown}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) requestClose();
+      }}
+      data-modal-overlay="discussion-composer"
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={privacyId}
+        tabIndex={-1}
+        className="desktop-discussion-dialog-panel max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-[24px] bg-white shadow-2xl outline-none sm:rounded-[24px]"
+      >
+        <div className="desktop-discussion-dialog-header flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-7">
+          <div><div className="text-xs font-semibold text-brand">讨论广场</div><h2 id={titleId} className="mt-1 text-lg font-bold text-ink">发起一个清晰的问题</h2></div>
+          <button type="button" onClick={requestClose} className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500" aria-label="关闭发布讨论"><X className="h-5 w-5" /></button>
         </div>
-        <form onSubmit={onSubmit} className="space-y-4 px-5 py-6 sm:px-7">
-          <label className="block text-sm font-semibold text-slate-700">标题<input value={form.title} onChange={(event) => onChange({ title: event.target.value })} maxLength={120} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-brand" placeholder="例如：计算机方向夏令营如何安排投递梯度？" /></label>
+        <form onSubmit={onSubmit} className="desktop-discussion-form space-y-4 px-5 py-6 sm:px-7">
+          <label className="block text-sm font-semibold text-slate-700">标题<input data-modal-initial-focus value={form.title} onChange={(event) => onChange({ title: event.target.value })} maxLength={120} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-brand" placeholder="例如：计算机方向夏令营如何安排投递梯度？" /></label>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-semibold text-slate-700">相关院校<input value={form.schoolName} onChange={(event) => onChange({ schoolName: event.target.value })} maxLength={80} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-brand" placeholder="通用问题可填“通用讨论”" /></label>
             <label className="block text-sm font-semibold text-slate-700">专业方向<input value={form.major} onChange={(event) => onChange({ major: event.target.value })} maxLength={80} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-brand" placeholder="例如 计算机科学" /></label>
@@ -716,13 +775,14 @@ function DiscussionDialog({ form, pending, message, onChange, onClose, onSubmit 
           <label className="block text-sm font-semibold text-slate-700">讨论分类<select value={form.category} onChange={(event) => onChange({ category: event.target.value as OfferDiscussionCategory })} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-brand">{offerDiscussionCategories.map((category) => <option key={category}>{category}</option>)}</select></label>
           <label className="block text-sm font-semibold text-slate-700">问题背景<textarea value={form.content} onChange={(event) => onChange({ content: event.target.value })} maxLength={1200} rows={6} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm leading-7 outline-none focus:border-brand" placeholder="说明你的本科背景、当前进度、已经确认的信息和最需要讨论的问题。" /></label>
           <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={form.isAnonymous} onChange={(event) => onChange({ isAnonymous: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand" />公开展示时匿名</label>
-          <div className="rounded-xl bg-slate-50 px-4 py-3 text-xs leading-6 text-slate-500"><ShieldCheck className="mr-1 inline h-4 w-4 text-brand" />提交后先核验再公开。请勿上传手机号、身份证、邮箱或未脱敏材料。</div>
+          <div id={privacyId} className="rounded-xl bg-slate-50 px-4 py-3 text-xs leading-6 text-slate-500"><ShieldCheck className="mr-1 inline h-4 w-4 text-brand" />提交后先核验再公开。请勿上传手机号、身份证、邮箱或未脱敏材料。</div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-brand" role="status">{message}</div>
             <button disabled={pending} className="inline-flex h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-60">{pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}提交审核</button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

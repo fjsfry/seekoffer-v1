@@ -108,6 +108,7 @@ export function createKeyedSyncRetryCoordinator(
     try {
       await options.execute(key);
       job.inFlight = false;
+      if (jobs.get(key) !== job) return;
 
       if (!options.isEligible(key)) {
         cancel(key);
@@ -117,6 +118,7 @@ export function createKeyedSyncRetryCoordinator(
       completeIfCurrent(key, job, startedRevision);
     } catch (error) {
       job.inFlight = false;
+      if (jobs.get(key) !== job) return;
 
       if (!options.isEligible(key)) {
         cancel(key);

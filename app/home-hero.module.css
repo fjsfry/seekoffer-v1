@@ -1,0 +1,352 @@
+.hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(380px, 30.5vw, 454px);
+  padding: 44px 16px 74px;
+  text-align: center;
+  background: #ffffffc9;
+}
+
+.landscape {
+  position: absolute;
+  z-index: 0;
+  inset: auto 0 0;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.hero h1,
+.actions {
+  position: relative;
+}
+.hero h1 {
+  font-size: 60px;
+  font-weight: 700;
+  line-height: 1.31;
+  letter-spacing: 0;
+  color: #134e4d;
+}
+
+.hero h1 span {
+  display: block;
+}
+.hero h1 span:first-child {
+  color: #152c30;
+  font-size: 0.87em;
+  letter-spacing: 0;
+  margin-bottom: 0.08em;
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: clamp(28px, 2.5vw, 40px);
+}
+
+.actions a {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-width: 178px;
+  min-height: 52px;
+  padding: 12px 22px;
+  border-radius: 13px;
+  font-size: 16px;
+  font-weight: 600;
+  transition:
+    box-shadow 0.18s,
+    background-color 0.18s,
+    border-color 0.18s;
+}
+
+.actions a:first-child {
+  background: #17494d;
+  color: white;
+  box-shadow: 0 6px 16px #17494d21;
+}
+.actions a:first-child:hover {
+  background: #0c383b;
+  box-shadow: 0 8px 20px #17494d30;
+}
+.actions a:last-child {
+  background: #ffffffeb;
+  color: #17494d;
+  border: 1px solid #b7d0cb;
+}
+.actions a:last-child:hover {
+  background: #f0faf7;
+  border-color: #488680;
+}
+
+.updates {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  gap: var(--portal-gap, 20px);
+}
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.heading h2 {
+  color: #162c30;
+  font-size: 22px;
+  font-weight: 650;
+}
+.heading a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  font-size: 14px;
+  color: var(--portal-accent, #136468);
+}
+.heading a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.list {
+  margin-top: 12px;
+}
+.list a,
+.schools a,
+.workspace a {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 17px 0;
+  transition: background-color 0.16s;
+}
+.list a + a {
+  border-top: 1px solid #e9efed;
+}
+.list a:last-child {
+  padding-bottom: 0;
+}
+.list h3,
+.schools h3,
+.workspace h3 {
+  color: #1b3235;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 26px;
+}
+.list h3,
+.list p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.list a:hover :is(h3, p),
+.schools a:hover h3,
+.workspace a:hover h3 {
+  color: var(--portal-accent, #136468);
+}
+.kind {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #256861;
+  background: #ebf6f2;
+}
+.list p,
+.schoolInfo,
+.workspace p {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--portal-muted, #516679);
+}
+.date {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 12px;
+  color: #627474;
+  font-variant-numeric: tabular-nums;
+}
+.date strong {
+  font-size: 14px;
+  color: #ad552a;
+}
+.empty {
+  color: var(--portal-muted, #516679);
+  padding: 42px 0;
+  text-align: center;
+  font-size: 15px;
+}
+.schools,
+.workspace {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.schools a,
+.workspace a {
+  padding: 18px;
+  border-radius: 8px;
+  border: 1px solid #e3ece9;
+  color: #517774;
+}
+.schoolInfo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.schools a:hover,
+.workspace a:hover {
+  background-color: #f0f8f5;
+}
+.workspace a {
+  background: #f6faf9;
+  border-color: transparent;
+}
+.workspace a > svg:first-child {
+  color: #1d625f;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+.metricContent {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.metricContent > span {
+  flex-shrink: 0;
+}
+.metricValue {
+  margin-top: 8px;
+  font-size: 28px;
+  font-weight: 600;
+  color: #17494d;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1099px) {
+  .hero h1 {
+    font-size: 48px;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .updates {
+    grid-template-columns: 1fr;
+  }
+  .schools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .hero {
+    min-height: 0;
+    padding: 40px 12px clamp(90px, 22vw, 138px);
+  }
+  .hero h1 {
+    font-size: 36px;
+  }
+  .actions {
+    width: 100%;
+    max-width: 370px;
+    margin-top: 24px;
+    gap: 10px;
+  }
+  .actions a {
+    min-width: 0;
+    flex: 1;
+    font-size: 14px;
+    min-height: 46px;
+    padding: 10px 4px;
+    gap: 6px;
+  }
+  .heading h2 {
+    font-size: 19px;
+  }
+  .schools {
+    grid-template-columns: 1fr;
+  }
+  .list a,
+  .schools a,
+  .workspace a {
+    gap: 10px;
+  }
+  .list p {
+    font-size: 13px;
+  }
+  .schools a,
+  .workspace a {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 620px) {
+  .metrics {
+    gap: 12px;
+  }
+  .metricContent {
+    display: block;
+  }
+  .metricContent > span {
+    display: none;
+  }
+  .metricContent > div > div:last-child {
+    font-size: 12px;
+  }
+  .metricValue {
+    font-size: 23px;
+  }
+}
+@media (max-width: 540px) {
+  .actions a:last-child svg {
+    display: none;
+  }
+  .updates section:first-child .list a {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .updates section:first-child .date {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+  .list h3 {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 359px) {
+  .hero h1 {
+    font-size: 29px;
+  }
+  .metricValue {
+    font-size: 20px;
+  }
+  .actions a {
+    font-size: 13px;
+  }
+  .actions a svg {
+    display: none;
+  }
+}

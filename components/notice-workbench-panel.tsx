@@ -1,5 +1,6 @@
 'use client';
 
+import { cloudflareApiErrorMessage } from '@/lib/cloudflare-api';
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Bell, LoaderCircle, Plus, Save } from 'lucide-react';
@@ -9,7 +10,7 @@ import {
   updateUserProject,
   watchApplicationTable,
   type ApplicationRow
-} from '@/lib/cloudbase-data';
+} from '@/lib/application-workspace';
 import { openAuthModal, writeAuthIntent } from '@/lib/auth-intent';
 import { useUserSessionState } from '@/hooks/use-user-session';
 import {
@@ -19,19 +20,24 @@ import {
   type MaterialChecklistKey,
   type PriorityLevel,
   type UserProjectRecord
-} from '@/lib/mock-data';
+} from '@/lib/application-model';
 
 export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
   const pathname = usePathname();
-  const { loggedIn, ready: sessionReady } = useUserSessionState();
+  const { loggedIn, ready: sessionReady, session } = useUserSessionState();
   const [row, setRow] = useState<ApplicationRow | null>(null);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState('');
+  const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
 
+    setReady(false);
+    setNote('');
+    setError('');
+    setRow(null);
     const load = async () => {
       if (!sessionReady) {
         return;
@@ -54,18 +60,25 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
       }
     };
 
-    void load();
-    const disposeApplications = watchApplicationTable(load);
+    const reload = () => void load().catch(reason => {
+      if (active) {
+        setError(cloudflareApiErrorMessage(reason, '申请状态暂不可用。'));
+        setReady(true);
+      }
+    });
+    reload();
+    const disposeApplications = watchApplicationTable(reload);
 
     return () => {
       active = false;
       disposeApplications();
     };
-  }, [loggedIn, projectId, sessionReady]);
+  }, [loggedIn, projectId, sessionReady, session?.authSessionId, session?.userId]);
 
   const progress = useMemo(() => row?.item.materialsProgress || 0, [row]);
 
   async function handleJoin() {
+    setError('');
     setSaving(true);
 
     try {
@@ -73,7 +86,7 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
         const intent = {
           type: 'add-project' as const,
           projectId,
-          returnTo: pathname,
+          returnTo: pathname + window.location.search,
           reason: 'notice-workbench',
           requiredAuth: 'session' as const
         };
@@ -87,6 +100,8 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
       const current = rows.find((item) => item.project.id === projectId) || null;
       setRow(current);
       setNote(current?.item.myNotes || '');
+    } catch (reason) {
+      setError(cloudflareApiErrorMessage(reason, '申请记录暂时无法更新。'));
     } finally {
       setSaving(false);
     }
@@ -97,6 +112,7 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
       return;
     }
 
+    setError('');
     setSaving(true);
     try {
       const next = await updateUserProject(row.item.userProjectId, patch);
@@ -105,6 +121,8 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
         const current = rows.find((item) => item.project.id === projectId) || null;
         setRow(current);
       }
+    } catch (reason) {
+      setError(cloudflareApiErrorMessage(reason, '申请记录暂时无法更新。'));
     } finally {
       setSaving(false);
     }
@@ -145,6 +163,8 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
     );
   }
 
+  if (error && !row) return <p role="alert" className="p-4 text-sm text-rose-700">{error}</p>;
+
   if (!row) {
     return (
       <section className="surface-card rounded-[32px] p-6">
@@ -178,6 +198,9 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
         </span>
       </div>
 
+      {session?.userId && !row.item.syncRevision && (
+        <p role="status" className="mt-3 text-sm text-amber-800">已保存在本机，等待同步到申请清单。</p>
+      )}
       <div className="mt-5 grid gap-4">
         <label className="block">
           <div className="mb-2 text-sm font-semibold text-ink">当前状态</div>
@@ -236,6 +259,7 @@ export function NoticeWorkbenchPanel({ projectId }: { projectId: string }) {
           </div>
         </div>
 
+        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         <label className="block">
           <div className="mb-2 text-sm font-semibold text-ink">我的备注</div>
           <textarea

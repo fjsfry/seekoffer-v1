@@ -18,7 +18,7 @@ import { ExternalSiteMark } from '@/components/external-site-mark';
 import { DeadlineBadge, StatusBadge } from '@/components/status-badge';
 import { QQ_GROUP_NUMBER, QQ_GROUP_URL } from '@/lib/contact';
 import { getCountdownLabel, getDeadlineLevelFromDate } from '@/lib/deadline-display';
-import type { PublicNoticeProject } from '@/lib/mock-data';
+import type { PublicNoticeProject } from '@/lib/application-model';
 import {
   formatNoticeDate,
   formatNoticeDateOnly,

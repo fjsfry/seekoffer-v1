@@ -17,7 +17,7 @@ export function UserSessionEntry() {
   function handleOpenLogin() {
     const intent = {
       type: 'open-workspace' as const,
-      returnTo: pathname,
+      returnTo: typeof window !== 'undefined' ? window.location.pathname + window.location.search + window.location.hash : pathname,
       reason: 'workspace-entry',
       requiredAuth: 'session' as const
     };
@@ -29,7 +29,7 @@ export function UserSessionEntry() {
   function handleUpgrade() {
     const intent = {
       type: 'open-workspace' as const,
-      returnTo: pathname,
+      returnTo: typeof window !== 'undefined' ? window.location.pathname + window.location.search + window.location.hash : pathname,
       reason: 'upgrade-session',
       requiredAuth: 'member' as const
     };
@@ -77,7 +77,7 @@ export function UserSessionEntry() {
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+    <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
       <Link
         href="/me"
         className={`inline-flex h-10 items-center gap-2 rounded-xl px-3 pr-4 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 md:h-11 md:px-3 md:pr-4 ${

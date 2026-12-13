@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".next-web/types/**/*.ts",
+    "next-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "supabase",
+    ".next",
+    ".next-web-dev",
+    "workers",
+    ".next-desktop",
+    ".next-desktop-dev",
+    "artifacts",
+    "backups",
+    "releases",
+    "outputs",
+    "tmp",
+    "hosting-dist",
+    ".local-backups",
+    "undefined"
+  ]
+}

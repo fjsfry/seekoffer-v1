@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createD1BackendClient} from '../../../lib/d1-backend-client.ts';
+import {createD1BackendClient} from './fixtures/legacy/d1-backend-client.ts';
 test('client consumes every cursor and ID batch without losing unavailable applications',async()=>{
  const calls:{url:URL;body:any}[]=[];
  const fetcher:typeof fetch=async(input,init)=>{

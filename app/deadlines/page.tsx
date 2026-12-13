@@ -7,10 +7,10 @@ import { ApplicationActionButton } from '@/components/application-action-button'
 import { PageSectionTitle } from '@/components/page-section-title';
 import { SiteShell } from '@/components/site-shell';
 import { DeadlineBadge, StatusBadge } from '@/components/status-badge';
-import { fetchPublicDeadlineNotices } from '@/lib/public-notice-api';
+import { fetchPublicDeadlineNotices, clearPublicNoticeSearchCache } from '@/lib/public-notice-api';
 import { getDeadlineLevelFromDate } from '@/lib/deadline-display';
 import { buildNoticeDetailHref } from '@/lib/notice-links';
-import { allSchoolOptions, projectTypeOptions } from '@/lib/mock-data';
+import { projectTypeOptions } from '@/lib/application-model';
 import type { NoticeListItem } from '@/lib/notice-record';
 
 type DeadlineGroupKey = 'today' | 'within3days' | 'within7days';
@@ -48,7 +48,10 @@ export default function DeadlinesPage() {
   const [loadError, setLoadError] = useState('');
   const [usingBundledData, setUsingBundledData] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
-  const [school, setSchool] = useState<(typeof allSchoolOptions)[number]>('全部学校');
+  const [school, setSchool] = useState('全部学校');
+  const allSchoolOptions = useMemo(() => ['全部学校',
+    ...Array.from(new Set(projects.map(item => item.schoolName).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  ], [projects]);
   const [projectType, setProjectType] = useState<(typeof projectTypeOptions)[number]>('全部类型');
 
   useEffect(() => {
@@ -61,7 +64,9 @@ export default function DeadlinesPage() {
       .then((result) => {
         if (active) {
           setProjects(result.items);
+          setSchool(current => result.items.some(item => item.schoolName === current) ? current : '全部学校');
           setUsingBundledData(result.source === 'bundled');
+          if (result.stale) setLoadError('暂时无法更新截止时间，当前显示上次同步的结果。');
         }
       })
       .catch((error: unknown) => {
@@ -106,6 +111,7 @@ export default function DeadlinesPage() {
 
       <section className="mb-8 grid gap-4 xl:grid-cols-[0.9fr_0.9fr_1.2fr]">
         <select
+          aria-label="截止院校"
           value={school}
           onChange={(event) => setSchool(event.target.value as typeof school)}
           className="rounded-2xl border border-black/5 bg-white px-4 py-3 text-sm outline-none"
@@ -118,6 +124,7 @@ export default function DeadlinesPage() {
         </select>
 
         <select
+          aria-label="项目类型"
           value={projectType}
           onChange={(event) => setProjectType(event.target.value as typeof projectType)}
           className="rounded-2xl border border-black/5 bg-white px-4 py-3 text-sm outline-none"
@@ -141,7 +148,7 @@ export default function DeadlinesPage() {
           <span>{loadError}</span>
           <button
             type="button"
-            onClick={() => setReloadToken((value) => value + 1)}
+            onClick={() => { clearPublicNoticeSearchCache(); setReloadToken(value => value + 1); }}
             disabled={isLoading}
             className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 font-semibold shadow-sm disabled:opacity-60"
           >

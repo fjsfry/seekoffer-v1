@@ -7,8 +7,4 @@ export {mapNoticeRowToProject} from '../../../lib/notice-record';
 export {filterMainNoticeProjects} from '../../../lib/notice-quality';
 export {createAcceptanceWorker} from '../src/acceptance-worker.ts';
 export {ApiError} from '../src/auth.ts';
-export {createD1BackendClient} from '../../../lib/d1-backend-client';
-export {createApplicationWorkspace} from '../../../lib/d1-application-workspace';
-export {createClerkAuthFlow} from '../../../lib/clerk-auth-flow';
-export {readOrInitializeProfile} from '../../../lib/clerk-d1-session';
 export {adminAction,requireSnapshotAdmin} from '../src/admin.ts';

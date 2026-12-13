@@ -33,9 +33,28 @@ test('payment monitor returns every order row and an auditable event timeline',a
  const detail=await api.readPaymentMonitorOrder(adapter,'SO2026101012345678');assert.equal(detail.events.length,1);assert.equal(detail.events[0].eventType,'payment_succeeded');db.close();
 });
 
-test('download monitor exposes real counters, daily trend, versions and paginated records',async()=>{
+test('download monitor exposes real counters, daily trend, versions and paginated records',async t=>{
+ t.mock.timers.enable({apis:['Date'], now:Date.parse('2026-10-10T06:00:00Z')});
  const {db,adapter}=setup();
  for(const [id,version,date] of [['00000000-0000-4000-8000-000000000001','1.0.0','2026-10-10T01:00:00.000000Z'],['00000000-0000-4000-8000-000000000002','1.0.0','2026-10-09T01:00:00.000000Z']])db.prepare('INSERT INTO main__desktop_download_attempts(id,attempt_id,release_version,platform,source,created_at) VALUES(?,?,?,?,?,?)').run(date.endsWith('01:00:00.000000Z')&&id.endsWith('2')?2:1,id,version,'windows_x86_64','website_download_page',date);
  const result=await api.readDownloadMonitor(adapter,{DESKTOP_DOWNLOAD_TRACKING_ENABLED:'true',DESKTOP_PUBLIC_RELEASE_VERSION:'1.0.0'},{page:1,pageSize:20,windowDays:30});
- assert.equal(result.metrics.total,2);assert.equal(result.records.total,2);assert.equal(result.versions[0].version,'1.0.0');assert.equal(result.trend.some(row=>row.count===2),false);assert.equal(result.records.items.length,2);db.close();
+ assert.equal(result.metrics.total,2);assert.equal(result.records.total,2);assert.equal(result.versions[0].version,'1.0.0');assert.deepEqual(result.trend.slice(-2),[{date:'10-09',count:1},{date:'10-10',count:1}]);assert.equal(result.metrics.today,1);assert.equal(result.records.items.length,2);db.close();
+});
+
+test('filters and fresh order details are not persisted in aggregate caches',async()=>{
+ const {db,adapter}=setup();
+ try{
+  orderFixture(db);
+  const query='SO2026101012345678';
+  const first=await api.readPaymentMonitor(adapter,{}, {windowDays:0,query});
+  assert.equal(first.orderList.items.length,1);
+  db.prepare("UPDATE commerce__orders SET title_snapshot='New title' WHERE order_no=?").run(query);
+  const latest=await api.readPaymentMonitor(adapter,{}, {windowDays:0,query});
+  assert.equal(latest.orderList.items[0].title,'New title');
+  assert.equal(first.checkedAt,latest.checkedAt);
+  await api.readDownloadMonitor(adapter,{}, {query:'private-operator-query'});
+  const cache=db.prepare('SELECT cache_key,result_json FROM _notice_query_cache').all();
+  assert.equal(cache.length,2);
+  assert.doesNotMatch(JSON.stringify(cache),/private-operator-query|SO2026101012345678|New title|orderList/);
+ }finally{db.close();}
 });

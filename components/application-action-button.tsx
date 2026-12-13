@@ -1,31 +1,16 @@
 'use client';
 
+import { cloudflareApiErrorMessage } from '@/lib/cloudflare-api';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Check, LoaderCircle, Plus } from 'lucide-react';
-import { addProjectToApplicationTable, fetchUserProjects, watchApplicationTable } from '@/lib/cloudbase-data';
+import {
+  addProjectToApplicationTable,
+  fetchUserProjects,
+  watchApplicationTable
+} from '@/lib/application-workspace';
 import { openAuthModal, writeAuthIntent } from '@/lib/auth-intent';
 import { useUserSessionState } from '@/hooks/use-user-session';
-
-function getActionErrorMessage(error: unknown) {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  if (error && typeof error === 'object') {
-    const record = error as Record<string, unknown>;
-    const message = record.message || record.error_description || record.error || record.details;
-    if (typeof message === 'string' && message.trim()) {
-      return message;
-    }
-  }
-
-  if (typeof error === 'string' && error.trim()) {
-    return error;
-  }
-
-  return '加入工作台失败，请刷新后重试；如果仍然失败，请通过右下角反馈入口告诉我们。';
-}
 
 export function ApplicationActionButton({
   projectId,
@@ -39,8 +24,9 @@ export function ApplicationActionButton({
   addedLabel?: string;
 }) {
   const pathname = usePathname();
-  const { loggedIn } = useUserSessionState();
+  const { loggedIn, isMember, ready, session } = useUserSessionState();
   const [added, setAdded] = useState(false);
+  const [localOnly, setLocalOnly] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -48,19 +34,28 @@ export function ApplicationActionButton({
     let active = true;
 
     async function load() {
-      if (!loggedIn) {
+      if (!ready || !loggedIn) {
         if (active) {
           setAdded(false);
         }
         return;
       }
 
-      const rows = await fetchUserProjects();
-      if (active) {
-        setAdded(rows.some((item) => item.projectId === projectId));
+      try {
+        const rows = await fetchUserProjects();
+        if (active) {
+          const existing = rows.find((item) => item.projectId === projectId);
+          setAdded(Boolean(existing));
+          setLocalOnly(isMember && Boolean(existing && !existing.syncRevision));
+        }
+      } catch {
+        if (active) setMessage('申请状态暂时无法读取。');
       }
     }
 
+    setAdded(false);
+    setLocalOnly(false);
+    setMessage('');
     void load();
     const disposeApplications = watchApplicationTable(load);
 
@@ -68,7 +63,7 @@ export function ApplicationActionButton({
       active = false;
       disposeApplications();
     };
-  }, [loggedIn, projectId]);
+  }, [ready, loggedIn, isMember, projectId, session?.authSessionId, session?.userId]);
 
   async function handleAdd() {
     if (pending || added) {
@@ -83,7 +78,7 @@ export function ApplicationActionButton({
         const intent = {
           type: 'add-project' as const,
           projectId,
-          returnTo: pathname,
+          returnTo: pathname + window.location.search,
           reason: 'application-action',
           requiredAuth: 'session' as const
         };
@@ -92,10 +87,11 @@ export function ApplicationActionButton({
         return;
       }
 
-      await addProjectToApplicationTable(projectId);
+      const created = await addProjectToApplicationTable(projectId);
+      setLocalOnly(isMember && !created.syncRevision);
       setAdded(true);
     } catch (error) {
-      setMessage(getActionErrorMessage(error));
+      setMessage(cloudflareApiErrorMessage(error, '加入工作台失败，请重试。'));
     } finally {
       setPending(false);
     }
@@ -108,7 +104,7 @@ export function ApplicationActionButton({
 
   return (
     <div className="space-y-2">
-      <button onClick={handleAdd} className={className} disabled={pending}>
+      <button onClick={handleAdd} className={className} disabled={!ready || pending || added}>
         <span className="inline-flex items-center gap-2">
           {pending ? (
             <LoaderCircle className="h-4 w-4 animate-spin" />
@@ -117,7 +113,13 @@ export function ApplicationActionButton({
           ) : (
             <Plus className="h-4 w-4" />
           )}
-          {added ? addedLabel || (variant === 'secondary' ? '已加入' : '已加入工作台') : pending ? '加入中...' : label}
+          {localOnly
+            ? '已保存，待同步'
+            : added
+              ? addedLabel || (variant === 'secondary' ? '已加入' : '已加入工作台')
+              : pending
+                ? '加入中...'
+                : label}
         </span>
       </button>
       {message ? <div className="text-xs leading-5 text-rose-600">{message}</div> : null}

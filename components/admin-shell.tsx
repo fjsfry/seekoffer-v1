@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type React from 'react';
-import { useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useUserSessionState } from '@/hooks/use-user-session';
+import { adminCan, adminRoutes, canVisitAdminRoute } from '@/lib/admin-policy';
 import {
   Bell,
   ChevronDown,
@@ -119,14 +121,27 @@ function AdminAuthGate({
   );
 }
 
-export function AdminShell({
-  title,
-  children
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
+const AdminContext = createContext<{
+  session: AdminSession;
+  updateSummary: (metrics: ShellOverviewMetrics) => void;
+} | null>(null);
+
+export function useAdminContext() {
+  const context = useContext(AdminContext);
+  if (!context) throw new Error('Missing administrator context');
+  return context;
+}
+
+export function AdminArea({ children }: { children: React.ReactNode }) {
+  const path = usePathname().replace(/\/$/, '');
+  const { session, ready, isMember } = useUserSessionState();
+  if (path === '/admin/login' || path === '/admin' || path === '/admin/crawlers') return children;
+  if (!ready) return <AdminAuthGate title="正在加载" />;
+  // An account switch must unmount the previous account's tables and pending requests.
+  return <AdminShell key={isMember ? session?.authSessionId : 'signed-out'}>{children}</AdminShell>;
+}
+
+function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [session, setSession] = useState<AdminSession | null>(null);
@@ -139,37 +154,46 @@ export function AdminShell({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [shellStatus, setShellStatus] = useState<ShellStatus>(emptyShellStatus);
   const normalizedPathname = pathname.replace(/\/$/, '') || '/';
+  const title = adminRoutes[normalizedPathname as keyof typeof adminRoutes]?.[0] || '运营管理平台';
+  const updateSummary = useCallback((metrics: ShellOverviewMetrics) => {
+    setShellStatus({ ...emptyShellStatus, loading: false, lastCheckedAt: new Date().toISOString(),
+      pendingNotices: metrics.pendingNotices, pendingOffers: metrics.pendingOffers, pendingFeedback: metrics.pendingFeedback });
+  }, []);
 
   useEffect(() => {
     let disposed = false;
 
+    let revision = 0;
     const syncSession = async () => {
+      const current = ++revision;
       try {
-        if (!disposed) { setSessionReady(false); setSessionError(''); }
+        if (!disposed) setSessionError('');
         const verifiedSession = await refreshAdminSession();
-        if (!disposed) {
+        if (!disposed && revision === current) {
           setSession(verifiedSession);
         }
       } catch (error) {
-        if (!disposed) {
+        if (!disposed && revision === current) {
           setSession(null);
           setSessionError(getAdminErrorMessage(error, '暂时无法验证登录状态，请重试。'));
         }
       } finally {
-        if (!disposed) {
+        if (!disposed && revision === current) {
           setSessionReady(true);
         }
       }
     };
 
     void syncSession();
-    const dispose = watchAdminSession(() => {
-      void syncSession();
-    });
+    const dispose = watchAdminSession(() => { void syncSession(); });
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void syncSession();
+    }, 300_000);
     window.addEventListener('online', syncSession);
 
     return () => {
       disposed = true;
+      window.clearInterval(timer);
       dispose();
       window.removeEventListener('online', syncSession);
     };
@@ -190,15 +214,21 @@ export function AdminShell({
   }, [pathname]);
 
   useEffect(() => {
-    setSidebarCollapsed(window.localStorage.getItem('seekoffer-admin-sidebar') === 'collapsed');
+    try {
+      setSidebarCollapsed(window.localStorage.getItem('seekoffer-admin-sidebar') === 'collapsed');
+    } catch {
+      // Storage may be disabled; the sidebar preference is optional.
+    }
   }, []);
 
   const toggleSidebar = () => {
-    setSidebarCollapsed((current) => {
-      const next = !current;
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try {
       window.localStorage.setItem('seekoffer-admin-sidebar', next ? 'collapsed' : 'expanded');
-      return next;
-    });
+    } catch {
+      // The current page can still use the preference in memory.
+    }
   };
 
   useEffect(() => {
@@ -207,6 +237,7 @@ export function AdminShell({
       return;
     }
 
+    if (normalizedPathname === '/admin/dashboard') return;
     let disposed = false;
     let refreshing = false;
 
@@ -258,7 +289,7 @@ export function AdminShell({
       disposed = true;
       window.clearInterval(interval);
     };
-  }, [session]);
+  }, [session, normalizedPathname]);
 
   if (!sessionReady) {
     return (
@@ -276,17 +307,21 @@ export function AdminShell({
     );
   }
 
-  const pendingCount = shellStatus.pendingNotices + shellStatus.pendingOffers + shellStatus.pendingFeedback;
+  const permitted = (item: { href: string }) => canVisitAdminRoute(session.role, item.href);
+  const canReview = adminCan(session.role, 'content');
+  const canManageUsers = adminCan(session.role, 'users');
+  const pendingCount = (canReview ? shellStatus.pendingNotices + shellStatus.pendingOffers : 0)
+    + (canManageUsers ? shellStatus.pendingFeedback : 0);
   const reminderHref =
-    shellStatus.pendingNotices > 0
+    canReview && shellStatus.pendingNotices > 0
       ? '/admin/notices'
-      : shellStatus.pendingOffers > 0
+      : canReview && shellStatus.pendingOffers > 0
         ? '/admin/offers'
-        : shellStatus.pendingFeedback > 0
+        : canManageUsers && shellStatus.pendingFeedback > 0
           ? '/admin/feedback'
-          : '/admin/logs';
+          : '/admin/dashboard';
   const renderNavItems = (onNavigate?: () => void, compact = false) =>
-    adminNavItems.map((item) => {
+    adminNavItems.filter(permitted).map((item) => {
       const Icon = item.icon;
       const itemPath = item.href.replace(/\/$/, '');
       const active =
@@ -421,7 +456,7 @@ export function AdminShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 lg:gap-4">
-            <label className="relative hidden xl:block">
+            {canReview && <label className="relative hidden xl:block">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 value={globalSearch}
@@ -429,14 +464,14 @@ export function AdminShell({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && globalSearch.trim()) {
                     const keyword = globalSearch.trim();
-                    const targetPath = /@|用户|user|^[0-9a-f-]{16,}$/i.test(keyword) ? '/admin/users' : '/admin/notices';
+                    const targetPath = canManageUsers && /@|用户|user|^[0-9a-f-]{16,}$/i.test(keyword) ? '/admin/users' : '/admin/notices';
                     window.location.href = `${targetPath}?query=${encodeURIComponent(keyword)}`;
                   }
                 }}
                 className="h-11 w-[260px] rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:ring-4 focus:ring-emerald-50 2xl:w-[340px]"
-                placeholder="搜索通知、学校、用户"
+                placeholder={canManageUsers ? "搜索通知、学校、用户" : "搜索通知、学校"}
               />
-            </label>
+            </label>}
 
             <div className="relative">
               <button
@@ -450,7 +485,7 @@ export function AdminShell({
               </button>
               {quickMenuOpen ? (
                 <div className="absolute right-0 top-[52px] z-30 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10">
-                  {quickActions.map((action) => {
+                  {quickActions.filter(permitted).map((action) => {
                     const Icon = action.icon;
                     return (
                       <Link
@@ -515,20 +550,13 @@ export function AdminShell({
         </header>
 
         <main className="mx-auto min-h-[calc(100vh-80px)] max-w-[1760px] px-4 py-5 sm:px-5 lg:px-7 lg:py-6">
-          {session ? (
-            children
+          {canVisitAdminRoute(session.role, normalizedPathname) ? (
+            <AdminContext.Provider value={{ session, updateSummary }}>
+              {children}
+            </AdminContext.Provider>
           ) : (
-            <section className="mx-auto mt-20 max-w-xl rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-teal-700">
-                <ShieldCheck className="h-8 w-8" />
-              </div>
-              <h2 className="mt-6 text-2xl font-semibold text-slate-950">请先登录运营后台</h2>
-              <Link
-                href="/admin/login"
-                className="mt-6 inline-flex h-11 items-center justify-center rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white"
-              >
-                进入后台登录
-              </Link>
+            <section role="alert" className="p-6 text-slate-700">
+              当前角色无权访问此页面。<Link href="/admin/dashboard" className="text-teal-700">返回数据概览</Link>
             </section>
           )}
         </main>

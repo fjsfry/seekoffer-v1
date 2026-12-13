@@ -2,6 +2,7 @@ node_modules/
 node_modules_corrupt_*/
 .next/
 .next-web/
+.next-web-dev/
 hosting-dist/
 out/
 *.log
@@ -19,6 +20,10 @@ public/site-marks/_preview/
 
 # Local QA, desktop bundles, and source-only release material must never be
 # uploaded as part of the public web deployment.
+workers/
+migrations/
+functions/
+releases/
 artifacts/
 outputs/
 backups/
@@ -28,3 +33,18 @@ supabase/
 tests/
 src-tauri/
 .github/
+audit/
+
+.env*
+.dev.vars*
+.wrangler/
+*.pem
+*.key
+*.pfx
+.npmrc
+scripts/*
+!scripts/prepare-web-export.mjs
+!scripts/verify-web-release.mjs
+!scripts/web-build-id.mjs
+!scripts/verify-build-target-isolation.mjs
+!scripts/package-fill-assistant-extension.mjs

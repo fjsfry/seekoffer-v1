@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const { token } = vi.hoisted(() => ({ token: vi.fn() }));
-vi.mock('../lib/clerk-browser', () => ({ getClerkToken: token }));
+vi.mock('../lib/clerk-browser', () => ({ getClerkToken: token, getClerk: async () => ({ user: { id: 'a' }, session: { id: 's' } }) }));
 import { cloudflareRequest } from '../lib/cloudflare-api';
 import { invokeAdminApi } from '../lib/admin-api';
 
@@ -26,7 +26,7 @@ it('refreshes a rejected token once before retrying the read', async () => {
     return authorizations.length === 1 ? Response.json({ error: 'INVALID_IDENTITY' }, { status: 401 }) : Response.json({ id: 'user' });
   }));
   await cloudflareRequest('/v1/me/profile', {}, true);
-  expect(token).toHaveBeenLastCalledWith({ skipCache: true });
+  expect(token).toHaveBeenLastCalledWith({ expectedSubject: 'a', expectedSessionId: 's', skipCache: true });
   expect(authorizations).toEqual(['Bearer old', 'Bearer fresh']);
 });
 
@@ -59,5 +59,5 @@ it('honors caller cancellation without retrying', async () => {
   const fetcher = vi.fn().mockRejectedValue(controller.signal.reason);
   vi.stubGlobal('fetch', fetcher);
   await expect(cloudflareRequest('/v1/me/profile', { signal: controller.signal })).rejects.toBe(controller.signal.reason);
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).not.toHaveBeenCalled();
 });

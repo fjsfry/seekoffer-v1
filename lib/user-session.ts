@@ -1,5 +1,8 @@
 'use client';
 
+import { browserStorage } from './browser-storage';
+import { clearAuthIntent } from './auth-intent';
+import { SITE_ROUTES } from './site-contract';
 import {
   bootstrapCloudflareIdentity,
   cloudflareRequest,
@@ -84,29 +87,31 @@ type ClerkProfileRow = {
   sync_revision?: number | null;
 };
 
-let pendingSignUp: { email: string; password: string } | null = null;
+let pendingSignUp: { email: string } | null = null;
 let hydrateInFlight: Promise<UserSession | null> | null = null;
 let quotaBlockedUntil = 0;
 let lastQuotaLogAt = 0;
 
-function canUseBrowserStorage() {
-  return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
-}
+// When storage is unavailable, keep only this document's verified identity.
+// A deliberate sign-out (null) must also override a stale persistent value.
+let memorySession: UserSession | null | undefined;
 
 function wasSessionHydratedRecently() {
-  if (!canUseBrowserStorage()) return false;
-  const timestamp = Number(window.localStorage.getItem(SESSION_HYDRATED_AT_KEY));
-  return Number.isFinite(timestamp) && timestamp > 0 && Date.now() - timestamp < SESSION_HYDRATION_TTL_MS;
+  try {
+    const timestamp = Number(browserStorage()?.getItem(SESSION_HYDRATED_AT_KEY));
+    const age = Date.now() - timestamp;
+    return Number.isFinite(timestamp) && timestamp > 0 && age >= 0 && age < SESSION_HYDRATION_TTL_MS;
+  } catch { return false; }
 }
 
 function markSessionHydrated() {
-  if (!canUseBrowserStorage()) return;
-  window.localStorage.setItem(SESSION_HYDRATED_AT_KEY, String(Date.now()));
+  try { browserStorage()?.setItem(SESSION_HYDRATED_AT_KEY, String(Date.now())); }
+  catch { /* A failed cache write should not invalidate a verified identity. */ }
 }
 
 function clearSessionHydrationMarker() {
-  if (!canUseBrowserStorage()) return;
-  window.localStorage.removeItem(SESSION_HYDRATED_AT_KEY);
+  try { browserStorage()?.removeItem(SESSION_HYDRATED_AT_KEY); }
+  catch { /* The marker never authenticates an account. */ }
 }
 
 function emitSessionUpdate() {
@@ -154,10 +159,6 @@ function readRecordText(record: Record<string, unknown>, ...keys: string[]) {
     if (typeof value === 'number') return String(value);
   }
   return '';
-}
-
-function toObjectRecord(value: unknown) {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
 }
 
 function extractProfileMetadata(metadata?: Record<string, unknown> | null) {
@@ -214,42 +215,16 @@ export function satisfiesAuthRequirement(
   return requirement === 'member' ? isMemberSession(session) : isLoggedInSession(session);
 }
 
-function normalizeErrorText(raw: string) {
-  return raw.replace(/\s+/g, ' ').trim();
-}
-
-function extractErrorText(error: unknown) {
-  if (!error) return '';
-  if (typeof error === 'string') return normalizeErrorText(error);
-  if (error instanceof Error) return normalizeErrorText(error.message || error.toString());
-  const record = toObjectRecord(error);
-  if (!record) return '';
-  const errors = Array.isArray(record.errors) ? record.errors : [];
-  const first = toObjectRecord(errors[0]);
-  return normalizeErrorText(
-    readRecordText(first || record, 'longMessage', 'message', 'error_description', 'msg', 'error')
-  );
-}
-
 function formatAuthError(error: unknown, fallback: string) {
   if (error instanceof CloudflareApiError) return cloudflareApiErrorMessage(error, fallback);
-  const raw = extractErrorText(error);
-  const message = raw.toLowerCase();
-  if (/network|fetch|timeout|unavailable|service/.test(message)) return '登录服务暂时不可用，请稍后再试。';
-  if (/invalid.*(credential|password)|incorrect|identifier/.test(message)) {
-    return '邮箱或密码不正确，请检查后重试。';
-  }
-  if (/already.*(registered|exists)|taken/.test(message)) return '该邮箱已经注册，请直接登录。';
-  if (/verification|verify|code|token/.test(message)) return '验证码无效或已过期，请重新发送。';
-  if (/rate.?limit|too many/.test(message)) return '操作太频繁了，请稍等一会儿再试。';
-  return clerkErrorMessage(error, raw || fallback);
+  return clerkErrorMessage(error, fallback);
 }
 
 function buildAnonymousSession(existing?: UserSession | null) {
   return {
     loggedIn: true,
     authProvider: 'anonymous' as const,
-    profile: normalizeProfile(existing?.profile),
+    profile: normalizeProfile(existing?.authProvider === 'anonymous' ? existing.profile : undefined),
     userId: null,
     email: '',
     phone: ''
@@ -263,7 +238,7 @@ function buildMemberSession(
   existing?: UserSession | null
 ) {
   const nextProfile = normalizeProfile({
-    ...(existing?.authSubject === user.id || existing?.authProvider === 'anonymous' ? existing.profile : {}),
+    ...(existing?.authSubject === user.id ? existing.profile : {}),
     ...extractProfileMetadata(user.publicMetadata),
     ...extractProfileRow(profileRow)
   });
@@ -280,9 +255,10 @@ function buildMemberSession(
 }
 
 export function getUserSession(): UserSession | null {
-  if (!canUseBrowserStorage()) return null;
+  if (typeof window === 'undefined') return null;
+  if (memorySession !== undefined) return memorySession;
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = browserStorage()?.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UserSession>;
     const authProvider = normalizeProvider(parsed.authProvider);
@@ -303,14 +279,22 @@ export function getUserSession(): UserSession | null {
 }
 
 function writeUserSession(session: UserSession | null) {
-  if (!canUseBrowserStorage()) return;
-  if (session) window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-  else window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  if (typeof window === 'undefined') return;
+  const storage = browserStorage();
+  try {
+    if (!storage) throw new Error('STORAGE_UNAVAILABLE');
+    if (session) storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    else storage.removeItem(SESSION_STORAGE_KEY);
+    memorySession = undefined;
+  } catch {
+    if (session?.authProvider === 'anonymous') throw new Error('试用需要浏览器本机存储，请允许后再试。');
+    memorySession = session;
+  }
   emitSessionUpdate();
 }
 
 async function readCloudflareProfile() {
-  return cloudflareRequest<ClerkProfileRow | null>('/v1/me/profile', {}, true);
+  return cloudflareRequest<ClerkProfileRow | null>(SITE_ROUTES.profile, {}, true);
 }
 
 async function persistClerkSession(
@@ -338,6 +322,7 @@ async function persistClerkSession(
   const next = { ...buildMemberSession(user, provider, profile, getUserSession()), authSubject: subject, authSessionId: sessionId };
   if (!next.userId) throw new Error('账号资料还在初始化，请稍后刷新页面。');
   writeUserSession(next);
+  quotaBlockedUntil = 0;
   markSessionHydrated();
   return next;
 }
@@ -346,7 +331,6 @@ export async function hydrateCloudflareSession() {
   if (hydrateInFlight) return hydrateInFlight;
 
   const current = getUserSession();
-  if (Date.now() < quotaBlockedUntil) return current;
   hydrateInFlight = (async () => {
     try {
       const clerk = await getClerk();
@@ -355,12 +339,26 @@ export async function hydrateCloudflareSession() {
         writeUserSession(null);
         return null;
       }
-      if (current?.userId && current.authProvider !== 'anonymous' && current.authSubject === clerk.user.id && current.authSessionId === clerk.session.id && wasSessionHydratedRecently()) {
+      const same = current?.authSubject === clerk.user.id && current?.authSessionId === clerk.session.id;
+      if (current && !same && current.authProvider !== 'anonymous') {
+        writeUserSession(null);
+        clearSessionHydrationMarker();
+      }
+      if (same && current?.userId && current.authProvider !== 'anonymous' &&
+          (Date.now() < quotaBlockedUntil || wasSessionHydratedRecently())) {
         return current;
       }
       const provider = current?.authProvider === 'otp' ? 'otp' : 'password';
       return await persistClerkSession(clerk, provider);
     } catch (error) {
+      if (error instanceof CloudflareApiError && [401, 403].includes(error.status)) {
+        const active = getUserSession();
+        if (active && active.authProvider !== 'anonymous' && active.authSessionId === current?.authSessionId) {
+          clearSessionHydrationMarker();
+          writeUserSession(null);
+        }
+        return getUserSession();
+      }
       // Quota and network failures must not erase a valid local session. The
       // next explicit login or refresh can retry once the service recovers.
       if (isCloudflareQuotaError(error)) {
@@ -369,8 +367,6 @@ export async function hydrateCloudflareSession() {
           lastQuotaLogAt = Date.now();
           console.warn('[Seekoffer][auth] D1 quota reached; hydration is paused temporarily.');
         }
-      } else {
-        console.error('[Seekoffer][auth] hydrateCloudflareSession failed', error);
       }
       return getUserSession();
     } finally {
@@ -411,7 +407,6 @@ export async function signInWithPasswordAccount(payload: CredentialsPayload) {
     await activateCreatedSession(clerk, result.createdSessionId);
     return await persistClerkSession(clerk, 'password');
   } catch (error) {
-    console.error('[Seekoffer][auth] signInWithPasswordAccount failed', error);
     if (isCloudflareQuotaError(error)) {
       throw new Error('今日数据服务额度已用尽，登录资料已保留，请稍后重试。');
     }
@@ -431,14 +426,13 @@ export async function signUpWithPasswordAccount(payload: CredentialsPayload): Pr
       await activateCreatedSession(clerk, result.createdSessionId);
       return { status: 'signed_in', session: await persistClerkSession(clerk, 'password') };
     }
-    pendingSignUp = { email: identifier, password: payload.password };
+    pendingSignUp = { email: identifier };
     await clerk.client.signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
     return {
       status: 'pending_confirmation',
       message: '注册验证码已发送，请输入邮件里的 6 位数字完成注册。'
     };
   } catch (error) {
-    console.error('[Seekoffer][auth] signUpWithPasswordAccount failed', error);
     throw new Error(formatAuthError(error, '注册失败，请稍后再试。'));
   }
 }
@@ -452,7 +446,6 @@ export async function resendSignupConfirmationCode(email: string) {
     }
     await clerk.client.signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
   } catch (error) {
-    console.error('[Seekoffer][auth] resendSignupConfirmationCode failed', error);
     throw new Error(formatAuthError(error, '注册验证码发送失败，请稍后重试。'));
   }
 }
@@ -471,15 +464,8 @@ export async function verifySignupConfirmationCode(email: string, token: string)
     pendingSignUp = null;
     return await persistClerkSession(clerk, 'password');
   } catch (error) {
-    console.error('[Seekoffer][auth] verifySignupConfirmationCode failed', error);
     throw new Error(formatAuthError(error, '注册验证码校验失败，请重新发送后再试。'));
   }
-}
-
-export async function sendPasswordResetEmail(email: string) {
-  // Keep the existing dialog simple: Clerk's email-code first factor gives the
-  // user an immediate way back into the account without a second reset page.
-  await sendEmailLoginCode(email, { shouldCreateUser: false });
 }
 
 export async function sendEmailLoginCode(email: string, options: EmailLoginCodeOptions = {}) {
@@ -492,7 +478,6 @@ export async function sendEmailLoginCode(email: string, options: EmailLoginCodeO
     if (!emailFactor?.emailAddressId) throw new Error('此账号暂不支持邮箱验证码登录，请使用密码登录。');
     await result.prepareFirstFactor({ strategy: 'email_code', emailAddressId: emailFactor.emailAddressId });
   } catch (error) {
-    console.error('[Seekoffer][auth] sendEmailLoginCode failed', error);
     throw new Error(formatAuthError(error, '验证码发送失败，请稍后重试。'));
   }
 }
@@ -510,7 +495,6 @@ export async function verifyEmailLoginCode(email: string, token: string) {
     await activateCreatedSession(clerk, result.createdSessionId);
     return await persistClerkSession(clerk, 'otp');
   } catch (error) {
-    console.error('[Seekoffer][auth] verifyEmailLoginCode failed', error);
     throw new Error(formatAuthError(error, '验证码校验失败，请重新发送后再试。'));
   }
 }
@@ -522,6 +506,8 @@ export async function signInAsGuest() {
 }
 
 export async function signOutUser() {
+  clearAuthIntent();
+  quotaBlockedUntil = 0;
   try {
     const clerk = await getClerk();
     await clerk.signOut();
@@ -547,11 +533,17 @@ export function updateUserProfile(patch: Partial<UserProfile>) {
 export function watchUserSession(callback: () => void) {
   if (typeof window === 'undefined') return () => undefined;
   const handler = () => callback();
+  const onStorage = (event: StorageEvent) => {
+    if (!event.key || event.key === SESSION_STORAGE_KEY) {
+      memorySession = undefined;
+      callback();
+    }
+  };
   window.addEventListener(SESSION_EVENT_NAME, handler);
-  window.addEventListener('storage', handler);
+  window.addEventListener('storage', onStorage);
   return () => {
     window.removeEventListener(SESSION_EVENT_NAME, handler);
-    window.removeEventListener('storage', handler);
+    window.removeEventListener('storage', onStorage);
   };
 }
 

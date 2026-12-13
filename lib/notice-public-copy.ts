@@ -1,4 +1,4 @@
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 
 const SOURCE_SITE_PATTERN = /保研信息通知网|保研通知网|保研信息网|星刻保研/g;
 const ORIGINAL_NOTICE_PATTERN = /原文通知|原通知|官网原文|原文/g;

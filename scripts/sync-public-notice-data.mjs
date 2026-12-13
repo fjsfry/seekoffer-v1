@@ -19,28 +19,6 @@ const COMPETITION_NOTICE_PATTERN =
   /榜单赛事|蓝桥杯|挑战杯|互联网\+|数学建模|程序设计竞赛|软件和信息技术大赛|高校计算机大赛|跨文化能力竞赛|竞赛章程|大学生.*竞赛|创新创业大赛|大赛|\bACM\b|\bICPC\b/i;
 const BODY_LIKE_TITLE_PATTERN = /^通\s*知我院|复试工作还在进行中|请各位同学及时|详见附件|具体安排如下/i;
 
-function loadLocalEnv() {
-  for (const fileName of ['.env.local', '.env']) {
-    const filePath = path.join(repoRoot, fileName);
-    if (!fs.existsSync(filePath)) {
-      continue;
-    }
-
-    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) {
-        continue;
-      }
-
-      const [key, ...rest] = trimmed.split('=');
-      if (!process.env[key]) {
-        process.env[key] = rest.join('=').replace(/^['"]|['"]$/g, '');
-      }
-    }
-  }
-}
-
 function readJson(filePath, fallback = []) {
   if (!fs.existsSync(filePath)) {
     return fallback;
@@ -431,6 +409,8 @@ const result = Array.from(merged.values()).map((item) => ({
   return left.deadlineDate.localeCompare(right.deadlineDate);
 });
 
+if (!result.length || result.some(row => !row.id)) throw new Error('Invalid empty notice snapshot.');
+fs.writeFileSync(path.join(repoRoot, 'data', 'static-notice-ids.json'), JSON.stringify(result.map(row => row.id), null, 2) + '\n', 'utf8');
 fs.writeFileSync(dataPath, `${JSON.stringify(result, null, 2)}\n`, 'utf8');
 
 console.log(

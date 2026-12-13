@@ -6,6 +6,7 @@ node_modules_corrupt_*/
 # next build outputs
 .next/
 .next-web/
+.next-web-dev/
 .next-desktop/
 .next-desktop-dev/
 hosting-dist/

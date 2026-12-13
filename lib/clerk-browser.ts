@@ -85,6 +85,11 @@ function loadClerkScript() {
     return Promise.reject(new Error('认证服务只能在浏览器中初始化。'));
   }
 
+  if (!window.Clerk && ['localhost', '127.0.0.1', '[::1]'].includes(window.location?.hostname) &&
+      (!process.env.NEXT_PUBLIC_CLERK_ISSUER || !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY)) {
+    return Promise.reject(new Error('本地预览未连接账号服务，请使用访客模式。'));
+  }
+
   if (window.Clerk) {
     return Promise.resolve(window.Clerk);
   }
@@ -140,15 +145,42 @@ export async function getClerk() {
   return clerkPromise;
 }
 
-export async function getClerkToken(options?: { skipCache?: boolean }) {
+export async function getClerkToken(options?: { skipCache?: boolean; expectedSubject?: string; expectedSessionId?: string }) {
   const clerk = await getClerk();
-  return clerk.session ? authTimeout(clerk.session.getToken(options)) : null;
+  const session = clerk.session;
+  const assertExpected = () => {
+    if ((options?.expectedSubject !== undefined || options?.expectedSessionId !== undefined) &&
+      (!session || clerk.session !== session || !options.expectedSubject || !options.expectedSessionId ||
+        clerk.user?.id !== options.expectedSubject || session.id !== options.expectedSessionId)) {
+      throw new Error('ACCOUNT_CONTEXT_CHANGED');
+    }
+  };
+  assertExpected();
+  const token = session ? await authTimeout(session.getToken(options?.skipCache ? { skipCache: true } : undefined)) : null;
+  assertExpected();
+  return token;
 }
 
+type ClerkFailure = { code?: string; message?: string; longMessage?: string; meta?: { lockout_expires_in_seconds?: number } };
+
 export function clerkErrorMessage(error: unknown, fallback: string) {
-  const message = error instanceof Error ? error.message : '';
-  if (/identifier|password|email|verification|code|credential|account|sign.?in|sign.?up/i.test(message)) {
-    return '邮箱、密码或验证码不正确，请检查后重试。';
+  const failure = error as (ClerkFailure & { errors?: ClerkFailure[] }) | null;
+  const detail = failure?.errors?.[0] ?? failure;
+  const text = [detail?.code, detail?.longMessage, detail?.message, failure?.message,
+    typeof error === 'string' ? error : ''].filter(Boolean).join(' ');
+  if (/user_locked|account[_ ](?:is )?locked|too_many_failed_attempts/i.test(text)) {
+    const seconds = Number(detail?.meta?.lockout_expires_in_seconds);
+    const minutes = seconds > 0 ? Math.ceil(seconds / 60) : Number(text.match(/(\d+) minutes?\b/i)?.[1]);
+    return minutes > 0 && Number.isSafeInteger(minutes)
+      ? `账号已临时锁定，请约 ${minutes} 分钟后再试，或联系管理员。`
+      : '账号已锁定，请查看邮箱中的通知或联系管理员。';
   }
-  return message && /[\u3400-\u9fff]/.test(message) ? message : fallback;
+  if (/rate.?limit|too[ _]many|too many requests/i.test(text)) return '操作太频繁了，请稍等一会儿再试。';
+  if (/network|fetch|timeout|unavailable|service|连接超时|连接失败/i.test(text)) return '登录服务暂时不可用，请稍后再试。';
+  if (/already.*(registered|exists)|taken/i.test(text)) return '该邮箱已经注册，请直接登录。';
+  if (/invalid.*(credential|password)|password_incorrect|incorrect password|identifier/i.test(text)) return '邮箱或密码不正确，请检查后重试。';
+  if (/verification|verify|code|token/i.test(text)) return '验证码无效或已过期，请重新发送。';
+  if (/identifier|password|email|credential|account|sign.?in|sign.?up/i.test(text)) return '邮箱、密码或验证码不正确，请检查后重试。';
+  // Provider errors can include identifiers and internal details. Only surface local copy.
+  return error instanceof Error && !failure?.errors && /[\u3400-\u9fff]/.test(error.message) ? error.message : fallback;
 }

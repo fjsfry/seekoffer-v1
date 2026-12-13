@@ -27,7 +27,7 @@ const checks = [
     name: 'Admin shell exposes all primary admin channels',
     file: 'components/admin-shell.tsx',
     assert: (source) =>
-      ['/admin/dashboard', '/admin/notices', '/admin/offers', '/admin/users', '/admin/feedback', '/admin/logs', '/admin/settings'].every((path) =>
+      ['/admin/dashboard', '/admin/notices', '/admin/offers', '/admin/downloads', '/admin/payments', '/admin/users', '/admin/feedback', '/admin/logs', '/admin/settings'].every((path) =>
         source.includes(path)
       )
   },
@@ -63,8 +63,9 @@ const checks = [
   },
   {
     name: 'Worker admin route requires a verified bearer and snapshot admin',
-    file: 'workers/seekoffer-api/src/snapshot-worker.ts',
-    assert: (source) => /path==='\/v1\/admin'/.test(source) && /requireSnapshotAdmin/.test(source) && /Bearer /.test(source)
+    file: 'workers/seekoffer-api/src/admin-routes.ts',
+    assert: source =>
+      /Bearer [\s\S]+await identify\([\s\S]+await resolveSnapshotOwner\([\s\S]+await requireSnapshotAdmin\([\s\S]+await adminAction\(/.test(source)
   },
   {
     name: 'Payment callbacks are signature-verified and scoped to commerce orders',

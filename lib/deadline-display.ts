@@ -1,4 +1,4 @@
-import type { DeadlineLevel, PublicProjectStatus } from './mock-data';
+import type { DeadlineLevel, PublicProjectStatus } from './application-model';
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 

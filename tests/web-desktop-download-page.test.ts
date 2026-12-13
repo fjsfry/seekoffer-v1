@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parsePublicDesktopRelease } from '@/lib/desktop-download';
+import pages from '@/lib/site-pages.json';
 import { PUBLISHED_DESKTOP_RELEASE } from '@/lib/desktop-public-release';
 
 const root = process.cwd();
@@ -144,15 +145,12 @@ describe('public desktop download experience', () => {
   });
 
   it('places download as a utility action instead of an eighth business navigation category', () => {
-    const navItemsBlock = headerSource.slice(
-      headerSource.indexOf('const navItems'),
-      headerSource.indexOf('export function SiteHeader')
-    );
-
-    expect(navItemsBlock).not.toContain("href: '/download'");
+    expect(pages.navigation.map(page => page.href)).not.toContain('/download');
     expect(headerSource).toContain('aria-label="下载寻鹿桌面端"');
     expect(headerSource).toContain('下载寻鹿桌面端');
-    expect(homeSource).toContain('Windows 桌面端 v{PUBLISHED_DESKTOP_RELEASE.version}');
+    expect(homeSource).toContain('href="/notices"');
+    expect(homeSource).toContain('href="/me"');
+    expect(downloadPageSource).toContain('Windows 桌面端 · v{DESKTOP_RELEASE.version}');
     expect(siteContentSource).toContain("{ label: '桌面端下载', href: '/download' }");
     const footerProductBlock = siteContentSource.slice(
       siteContentSource.indexOf("title: '产品'"),
@@ -162,7 +160,8 @@ describe('public desktop download experience', () => {
     expect(footerProductBlock.lastIndexOf("label: '桌面端下载'")).toBeGreaterThan(
       footerProductBlock.lastIndexOf("label: 'Pro 升级'")
     );
-    expect(sitemapSource).toContain("'/download'");
+    expect(sitemapSource).toContain('...pages.public');
+    expect(pages.public).toContain('/download');
     expect(vercelIgnoreSource).toMatch(/^releases\/$/m);
   });
 });

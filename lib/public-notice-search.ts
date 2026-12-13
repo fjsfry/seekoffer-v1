@@ -1,4 +1,4 @@
-import { getDeadlineLevelFromDate } from './deadline-display';
+import { getDeadlineLevelFromDate, getPublicStatusForDeadlineLevel } from './deadline-display';
 import {
   getDisplayDiscipline,
   getDisplaySchoolName
@@ -17,7 +17,7 @@ import {
 } from './notice-query';
 import { toNoticeListItem, type NoticeListItem } from './notice-record';
 import { inferDisciplineCategory } from './notice-taxonomy';
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 
 export type PublicNoticeDataSource = 'cloudflare' | 'bundled';
 
@@ -115,6 +115,14 @@ export function buildPublicNoticeSearchResult(
   options: BuildSearchResultOptions
 ): PublicNoticeSearchResponse {
   const now = options.now || new Date();
+  // A bundled snapshot can predate the deadline. Recompute display status
+  // when reading it, keeping the original catalog immutable.
+  const summarize = (project: PublicNoticeProject): NoticeListItem => {
+    const item = toNoticeListItem(project);
+    const deadlineLevel = getDeadlineLevelFromDate(project.deadlineDate, now.getTime());
+    const status = deadlineLevel === 'future' ? item.status : getPublicStatusForDeadlineLevel(deadlineLevel);
+    return { ...item, deadlineLevel, status };
+  };
   const pageSize = clampNoticePageSize(options.pageSize);
   const requestedPage = clampNoticePage(options.page);
   const filtered = filterAndSortNotices(catalog, filters, now);
@@ -135,7 +143,7 @@ export function buildPublicNoticeSearchResult(
     ),
     'deadline'
   ).slice(0, 5);
-  const latestProjects = sortNotices(activeCatalog, 'publish').slice(0, 5);
+  const latestProjects = sortNotices(catalog.filter(item => item.publishDate), 'publish', now.getTime()).slice(0, 5);
   const categories = Array.from(
     new Set(catalog.map((item) => inferDisciplineCategory(item.discipline)))
   );
@@ -170,7 +178,7 @@ export function buildPublicNoticeSearchResult(
   const collegeStats = getTopCollegeNoticeStats(catalog, Number.MAX_SAFE_INTEGER);
 
   return {
-    items: filtered.slice(start, start + pageSize).map(toNoticeListItem),
+    items: filtered.slice(start, start + pageSize).map(summarize),
     pagination: {
       page,
       pageSize,
@@ -186,8 +194,8 @@ export function buildPublicNoticeSearchResult(
       }).length
     },
     sideData: {
-      urgentProjects: urgentProjects.map(toNoticeListItem),
-      latestProjects: latestProjects.map(toNoticeListItem),
+      urgentProjects: urgentProjects.map(summarize),
+      latestProjects: latestProjects.map(summarize),
       todaySchoolUpdates: getTodaySchoolUpdates(catalog, today, latestPublishDate),
       latestPublishDate,
       topColleges: collegeStats.slice(0, 6)

@@ -1,8 +1,9 @@
 'use client';
 
-import type { AdminRole } from './admin-data';
+import { browserStorage } from './browser-storage';
+import { isAdminRole, type AdminRole } from './admin-policy';
 import { invokeAdminApi, isAdminApiConfigured } from './admin-api';
-import { signInWithPasswordAccount, signOutUser } from './user-session';
+import { getUserSession, signInWithPasswordAccount, signOutUser } from './user-session';
 import { CloudflareApiError } from './cloudflare-api';
 
 export type AdminSession = {
@@ -10,15 +11,25 @@ export type AdminSession = {
   name: string;
   role: AdminRole;
   verifiedAt?: number;
+  ownerKey?: string;
 };
 
 const ADMIN_SESSION_KEY = 'seekoffer-admin-session';
 const ADMIN_EVENT_NAME = 'seekoffer-admin-session-updated';
 const ADMIN_SESSION_TTL_MS = 5 * 60 * 1000;
-let refreshInFlight: Promise<AdminSession | null> | null = null;
+let refreshInFlight: { owner: string; task: Promise<AdminSession | null> } | null = null;
+let generation = 0;
+// Storage is a display hint only. A new document must verify its own session.
+let verified: AdminSession | null = null;
+
+function currentOwner() {
+  const user = getUserSession();
+  return user?.userId && user.authSubject && user.authSessionId && user.authProvider !== 'anonymous'
+    ? JSON.stringify([user.userId, user.authSubject, user.authSessionId]) : '';
+}
 
 function canUseStorage() {
-  return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+  return browserStorage() !== null;
 }
 
 function emitAdminSessionUpdate() {
@@ -28,7 +39,7 @@ function emitAdminSessionUpdate() {
 }
 
 export function getAdminSession(): AdminSession | null {
-  return readAdminSessionFromStorage();
+  return getFreshAdminSession();
 }
 
 function readAdminSessionFromStorage(): AdminSession | null {
@@ -54,12 +65,13 @@ function readAdminSessionFromStorage(): AdminSession | null {
 }
 
 function getFreshAdminSession() {
-  const session = readAdminSessionFromStorage();
-  if (!session?.verifiedAt) {
+  const session = verified;
+  if (!session?.verifiedAt || !session.ownerKey || session.ownerKey !== currentOwner()) {
     return null;
   }
 
-  if (Date.now() - session.verifiedAt > ADMIN_SESSION_TTL_MS) {
+  if (!Number.isFinite(session.verifiedAt) || Date.now() < session.verifiedAt ||
+      Date.now() - session.verifiedAt > ADMIN_SESSION_TTL_MS) {
     return null;
   }
 
@@ -75,20 +87,20 @@ function isSameAdminSession(left: AdminSession | null, right: AdminSession | nul
     return false;
   }
 
-  return left.email === right.email && left.name === right.name && left.role === right.role;
+  return left.ownerKey === right.ownerKey && left.email === right.email && left.name === right.name && left.role === right.role;
 }
 
 function writeAdminSession(session: AdminSession | null) {
+  verified = session;
   if (!canUseStorage()) {
     return;
   }
 
   const previous = readAdminSessionFromStorage();
-  if (session) {
-    window.localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
-  } else {
-    window.localStorage.removeItem(ADMIN_SESSION_KEY);
-  }
+  try {
+    if (session) window.localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+    else window.localStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch { /* Storage denial cannot turn an authorized server result into a logout. */ }
 
   if (!isSameAdminSession(previous, session)) {
     emitAdminSessionUpdate();
@@ -102,6 +114,8 @@ export async function signInAdmin(email: string, password: string) {
     throw new Error('当前无法完成登录，请稍后再试或联系管理员。');
   }
 
+  generation++;
+  refreshInFlight = null;
   writeAdminSession(null);
   await signInWithPasswordAccount({ identifier: normalizedEmail, password });
 
@@ -126,11 +140,15 @@ export async function refreshAdminSession(options: { force?: boolean } = {}) {
     }
   }
 
-  if (!options.force && refreshInFlight) {
-    return refreshInFlight;
+  const owner = currentOwner();
+  if (!owner) {
+    if (verified) writeAdminSession(null);
+    return null;
   }
-
-  refreshInFlight = (async () => {
+  if (!options.force && refreshInFlight?.owner === owner) return refreshInFlight.task;
+  const id = ++generation;
+  const isCurrent = () => id === generation && owner === currentOwner();
+  const task = (async () => {
     try {
       const { admin } = await invokeAdminApi<{
         admin: {
@@ -140,7 +158,10 @@ export async function refreshAdminSession(options: { force?: boolean } = {}) {
         };
       }>({ resource: 'me' });
 
+      if (!isCurrent()) throw new CloudflareApiError(409, 'ACCOUNT_CONTEXT_CHANGED');
+      if (!isAdminRole(admin?.role) || !admin.email) throw new CloudflareApiError(403, 'ADMIN_REQUIRED');
       const session: AdminSession = {
+        ownerKey: owner,
         email: admin.email,
         name: admin.name || admin.email,
         role: admin.role,
@@ -150,22 +171,23 @@ export async function refreshAdminSession(options: { force?: boolean } = {}) {
       writeAdminSession(session);
       return session;
     } catch (error) {
-      if (error instanceof CloudflareApiError && [401, 403].includes(error.status)) {
+      if (isCurrent() && error instanceof CloudflareApiError && [401, 403].includes(error.status)) {
         writeAdminSession(null);
         return null;
       }
       // A transport failure is not evidence that the account lost access.
       // Keep the cache, but let the caller block the page until revalidation.
       throw error;
-    } finally {
-      refreshInFlight = null;
     }
   })();
-
-  return refreshInFlight;
+  refreshInFlight = { owner, task };
+  try { return await task; }
+  finally { if (refreshInFlight?.task === task) refreshInFlight = null; }
 }
 
 export function signOutAdmin() {
+  generation++;
+  refreshInFlight = null;
   void signOutUser().catch(() => undefined);
 
   writeAdminSession(null);
@@ -177,11 +199,16 @@ export function watchAdminSession(callback: () => void) {
   }
 
   const handler = () => callback();
-  window.addEventListener('storage', handler);
-  window.addEventListener(ADMIN_EVENT_NAME, handler as EventListener);
-
+  const onStorage = (event: StorageEvent) => {
+    if (!event.key || (event.key === ADMIN_SESSION_KEY && !event.newValue)) {
+      verified = null;
+      callback();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(ADMIN_EVENT_NAME, handler);
   return () => {
-    window.removeEventListener('storage', handler);
-    window.removeEventListener(ADMIN_EVENT_NAME, handler as EventListener);
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(ADMIN_EVENT_NAME, handler);
   };
 }

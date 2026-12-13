@@ -1,12 +1,12 @@
-import type { PublicNoticeProject } from './mock-data';
-import { baseNoticeProjects } from './notice-source';
+import type { PublicNoticeProject } from './application-model';
+import staticNoticeIds from '@/data/static-notice-ids.json';
 
 type NoticeLinkProject = Pick<PublicNoticeProject, 'applyLink' | 'sourceLink'>;
 
 const APPLICATION_ONLY_LINK_PATTERN =
   /(wjx|wenjuan|jinshuju|questionnaire|survey|docs\.qq\.com\/form|feishu\.cn\/share\/base\/form|forms?\.|\/forms?\/|\/form\/|\/survey\/|\/questionnaire\/|\/collect\/)/i;
 const AGGREGATOR_LINK_PATTERN = /baoyantongzhi\.com\/notice|seekoffer\.com\.cn\/notices/i;
-const STATIC_NOTICE_IDS = new Set(baseNoticeProjects.map((project) => project.id));
+const STATIC_NOTICE_IDS = new Set(staticNoticeIds);
 
 function normalizeExternalLink(value: string | undefined | null) {
   const link = String(value || '').trim();

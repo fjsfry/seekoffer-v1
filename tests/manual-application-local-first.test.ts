@@ -1,14 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
-  quota: (() => Promise.resolve({ allowed: true, freeLimit: 5 })) as (
-    currentCount: number
-  ) => Promise<{ allowed: boolean; freeLimit: number }>,
   session: null as Record<string, unknown> | null
-}));
-
-vi.mock('@/lib/billing-api', () => ({
-  canCreateMoreApplications: (currentCount: number) => mocked.quota(currentCount)
 }));
 
 vi.mock('@/lib/user-session', () => ({
@@ -16,7 +9,7 @@ vi.mock('@/lib/user-session', () => ({
   updateUserProfile: vi.fn()
 }));
 
-import { createManualApplicationEntry } from '@/lib/cloudbase-data';
+import { createManualApplicationEntry } from '@/lib/application-workspace';
 
 type MemoryStorage = Storage & {
   failNextSetFor: (keyFragment: string) => void;
@@ -79,7 +72,6 @@ const input = {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  mocked.quota = () => Promise.resolve({ allowed: true, freeLimit: 5 });
   mocked.session = memberSession(`member-${Math.random()}`);
 });
 
@@ -89,7 +81,7 @@ afterEach(() => {
 });
 
 describe('manual application local-first persistence', () => {
-  it('returns after the scoped local transaction without waiting for Supabase', async () => {
+  it('returns after the scoped local transaction without waiting for the network', async () => {
     const storage = createMemoryStorage();
     const dispatched: string[] = [];
     vi.stubGlobal('window', {
@@ -116,7 +108,7 @@ describe('manual application local-first persistence', () => {
     expect(keys).toContain(`seekoffer-my-application-table:${userId}`);
   });
 
-  it('revalidates the member after quota resolves and never writes across accounts', async () => {
+  it('rejects a form opened by another account before either local write', async () => {
     const storage = createMemoryStorage();
     vi.stubGlobal('window', {
       addEventListener: vi.fn(),
@@ -124,18 +116,8 @@ describe('manual application local-first persistence', () => {
       localStorage: storage
     });
 
-    let resolveQuota!: (value: { allowed: boolean; freeLimit: number }) => void;
-    mocked.quota = () =>
-      new Promise((resolve) => {
-        resolveQuota = resolve;
-      });
-    mocked.session = memberSession('member-a');
-
-    const pending = createManualApplicationEntry(input, 'member-a');
     mocked.session = memberSession('member-b');
-    resolveQuota({ allowed: true, freeLimit: 5 });
-
-    await expect(pending).rejects.toThrow('登录账号已发生变化');
+    await expect(createManualApplicationEntry(input, 'member-a')).rejects.toThrow('登录账号已发生变化');
     expect(storage.snapshot().size).toBe(0);
   });
 

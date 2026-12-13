@@ -50,7 +50,7 @@ async function recordVisit(path: string) {
 export function VisitorPresenceTracker() {
   const pathname = usePathname() || '/';
   useEffect(() => {
-    if (pathname.startsWith('/admin')) return;
+    if (pathname.startsWith('/admin') || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) return;
     let sent = false;
     const onVisible = () => {
       if (sent || document.visibilityState !== 'visible') return;

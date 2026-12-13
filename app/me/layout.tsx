@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: '我的申请工作台 - Seekoffer',
   description: '保存目标院校，管理保研申请状态、材料进度、待办清单、导师联系和截止提醒。',
   alternates: {

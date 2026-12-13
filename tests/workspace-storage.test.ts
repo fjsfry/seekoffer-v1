@@ -7,7 +7,7 @@ import {
   canMigrateLegacyManualProjectItems,
   getWorkspaceStorageKeys,
   getWorkspaceStorageOwner
-} from '@/lib/cloudbase-data';
+} from '@/lib/workspace-storage';
 
 const projectRoot = resolve(import.meta.dirname, '..');
 
@@ -115,7 +115,7 @@ describe('workspace storage ownership', () => {
   });
 
   it('validates the payload owner and record owner again when reading and writing scoped caches', async () => {
-    const source = await readFile(resolve(projectRoot, 'lib/cloudbase-data.ts'), 'utf8');
+    const source = await readFile(resolve(projectRoot, 'lib/workspace-storage.ts'), 'utf8');
 
     expect(source).toContain('version: WORKSPACE_STORAGE_VERSION');
     expect(source).toContain('owner,');

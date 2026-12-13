@@ -215,3 +215,22 @@ test('HTTP delivery preserves CORS, private caching and binary headers without b
   db.prepare("UPDATE commerce__entitlements SET status='revoked'").run();
   assert.equal((await fetchRoute()).status,404);
 });
+
+test('catalog price migrations are idempotent and do not reprice existing paid orders',async()=>{
+  const {db,adapter,created,env}=await orderFixture();
+  await commerce.createResourcePayment(adapter,{orderNo:created.order.orderNo,accessToken:created.accessToken,owner:null,payMethod:'wx'},env,'http://127.0.0.1:3000');
+  await commerce.simulateResourcePayment(adapter,{orderNo:created.order.orderNo,accessToken:created.accessToken,owner:null});
+  const initialPriceMigration=fs.readFileSync(new URL('../../../migrations/d1/snapshot/0012_resource_package_price_990.sql',import.meta.url),'utf8');
+  const currentPriceMigration=fs.readFileSync(new URL('../../../migrations/d1/snapshot/0015_resource_package_price_1590.sql',import.meta.url),'utf8');
+  db.exec(initialPriceMigration); db.exec(currentPriceMigration); db.exec(currentPriceMigration);
+  const product=(await commerce.readResourceProduct(adapter,'complete-application-kit')).product;
+  assert.equal(product.amountCents,1590);
+  assert.equal(product.version,3);
+  const old=await commerce.readOrderForAccess(adapter,created.order.orderNo,created.accessToken,null);
+  assert.equal(old.amountCents,299);
+  assert.equal(old.status,'fulfilled');
+  assert.ok(old.delivery.files.length);
+  const next=await commerce.createResourceOrder(adapter,{productSlug:'complete-application-kit',requestId:'synthetic-new-price-order-00000001',contactType:'email',contactValue:'buyer@example.invalid',consent:true},null,env);
+  assert.equal(next.order.amountCents,1590);
+  assert.equal(db.prepare('SELECT amount_cents FROM commerce__payments LIMIT 1').get().amount_cents,299);
+});

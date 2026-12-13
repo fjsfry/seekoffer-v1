@@ -46,31 +46,41 @@ function downloadWindow(days:number){
  return{from,to};
 }
 
-export async function readDownloadMonitor(db:D1Database,config:DownloadConfig={},options:DownloadMonitorOptions={}){
- const normalized=normalizeMonitorOptions(options),cacheName=`download-monitor:${normalized.page}:${normalized.pageSize}:${normalized.windowDays}:${encodeURIComponent(normalized.query)}`;
- return cachedAdminRead(db,cacheName,60_000,async()=>{
+export async function readDownloadSummary(db:D1Database,config:DownloadConfig={}) {
+ const snapshot=await cachedAdminRead(db,'download-summary-v3',60_000,async()=>{
   const now=Date.now(),today=new Date(beijingMidnight(now)).toISOString(),sevenDays=new Date(beijingMidnight(now)-6*86400000).toISOString(),trendStart=new Date(beijingMidnight(now)-13*86400000).toISOString();
+  const [summary,trend,versions]=await Promise.all([
+   db.prepare('SELECT count(*) AS total,sum(created_at>=?) AS today,sum(created_at>=?) AS last_seven_days,sum(created_at>=?) AS last_thirty_days,max(created_at) AS latest_at,min(created_at) AS first_at FROM main__desktop_download_attempts').bind(today,sevenDays,new Date(beijingMidnight(now)-29*86400000).toISOString()).first<Record<string,number|string|null>>(),
+   db.prepare("SELECT strftime('%m-%d',created_at,'+8 hours') AS day,count(*) AS n FROM main__desktop_download_attempts WHERE created_at>=? GROUP BY day ORDER BY day").bind(trendStart).all<{day:string;n:number}>(),
+   db.prepare('SELECT release_version AS version,count(*) AS n,max(created_at) AS latest_at FROM main__desktop_download_attempts WHERE created_at>=? GROUP BY release_version ORDER BY n DESC,latest_at DESC LIMIT 10').bind(new Date(beijingMidnight(now)-29*86400000).toISOString()).all<{version:string;n:number;latest_at:string}>(),
+  ]);
+  const trendMap=new Map(trend.results.map(row=>[row.day,Number(row.n||0)]));
+  const days=Array.from({length:14},(_,index)=>{const date=new Date(beijingMidnight(now)+28800000-(13-index)*86400000).toISOString().slice(5,10);return{date,count:trendMap.get(date)||0};});
+  return {
+   checkedAt:new Date().toISOString(),
+   metrics:{total:Number(summary?.total||0),today:Number(summary?.today||0),lastSevenDays:Number(summary?.last_seven_days||0),lastThirtyDays:Number(summary?.last_thirty_days||0),latestAt:summary?.latest_at?String(summary.latest_at):null,firstAt:summary?.first_at?String(summary.first_at):null},
+   trend:days,
+   versions:versions.results.map(row=>({version:String(row.version),count:Number(row.n||0),latestAt:String(row.latest_at)})),
+  };
+ });
+ return {...snapshot,
+   tracking:{enabled:config.DESKTOP_DOWNLOAD_TRACKING_ENABLED==='true',releaseVersion:config.DESKTOP_PUBLIC_RELEASE_VERSION||null,platform:'windows_x86_64',source:'website_download_page'},
+ };
+}
+
+export async function readDownloadMonitor(db:D1Database,config:DownloadConfig={},options:DownloadMonitorOptions={}) {
+ const normalized=normalizeMonitorOptions(options);
+ const snapshot=await readDownloadSummary(db,config);
   const listWindow=downloadWindow(normalized.windowDays),terms:string[]=[],values:unknown[]=[];
   if(listWindow.from){terms.push('created_at>=?');values.push(listWindow.from);}
   if(normalized.query){terms.push("(instr(lower(attempt_id),lower(?))>0 OR instr(lower(release_version),lower(?))>0 OR instr(lower(platform),lower(?))>0 OR instr(lower(source),lower(?))>0)");values.push(normalized.query,normalized.query,normalized.query,normalized.query);}
   const where=terms.length?' WHERE '+terms.join(' AND '):'';
-  const [summary,trend,versions,countRow,records]=await Promise.all([
-   db.prepare('SELECT count(*) AS total,sum(created_at>=?) AS today,sum(created_at>=?) AS last_seven_days,sum(created_at>=?) AS last_thirty_days,max(created_at) AS latest_at,min(created_at) AS first_at FROM main__desktop_download_attempts').bind(today,sevenDays,new Date(beijingMidnight(now)-29*86400000).toISOString()).first<Record<string,number|string|null>>(),
-   db.prepare("SELECT strftime('%m-%d',created_at,'+8 hours') AS day,count(*) AS n FROM main__desktop_download_attempts WHERE created_at>=? GROUP BY day ORDER BY day").bind(trendStart).all<{day:string;n:number}>(),
-   db.prepare('SELECT release_version AS version,count(*) AS n,max(created_at) AS latest_at FROM main__desktop_download_attempts WHERE created_at>=? GROUP BY release_version ORDER BY n DESC,latest_at DESC LIMIT 10').bind(new Date(beijingMidnight(now)-29*86400000).toISOString()).all<{version:string;n:number;latest_at:string}>(),
+  const [countRow,records]=await Promise.all([
    db.prepare('SELECT count(*) AS total FROM main__desktop_download_attempts'+where).bind(...values).first<{total:number}>(),
    db.prepare('SELECT id,attempt_id,release_version,platform,source,created_at FROM main__desktop_download_attempts'+where+' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?').bind(...values,normalized.pageSize,(normalized.page-1)*normalized.pageSize).all<Record<string,unknown>>()
   ]);
-  const trendMap=new Map(trend.results.map(row=>[row.day,Number(row.n||0)]));
-  const days=Array.from({length:14},(_,index)=>{const date=new Date(beijingMidnight(now)-(13-index)*86400000).toISOString().slice(5,10);return{date,count:trendMap.get(date)||0};});
   const total=Number(countRow?.total||0);
-  return{
-   checkedAt:new Date().toISOString(),
-   tracking:{enabled:config.DESKTOP_DOWNLOAD_TRACKING_ENABLED==='true',releaseVersion:config.DESKTOP_PUBLIC_RELEASE_VERSION||null,platform:'windows_x86_64',source:'website_download_page'},
-   metrics:{total:Number(summary?.total||0),today:Number(summary?.today||0),lastSevenDays:Number(summary?.last_seven_days||0),lastThirtyDays:Number(summary?.last_thirty_days||0),latestAt:summary?.latest_at?String(summary.latest_at):null,firstAt:summary?.first_at?String(summary.first_at):null},
-   trend:days,
-   versions:versions.results.map(row=>({version:String(row.version),count:Number(row.n||0),latestAt:String(row.latest_at)})),
+  return {...snapshot,
    records:{items:records.results.map(row=>({id:Number(row.id),attemptId:String(row.attempt_id),releaseVersion:String(row.release_version),platform:String(row.platform),source:String(row.source),createdAt:String(row.created_at)})),total,page:normalized.page,pageSize:normalized.pageSize,pages:Math.max(1,Math.ceil(total/normalized.pageSize)),window:listWindow,query:normalized.query}
   };
- });
 }

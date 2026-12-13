@@ -3,29 +3,11 @@ import { filterMainNoticeProjects } from '@/lib/notice-quality';
 import { baseNoticeProjects } from '@/lib/notice-source';
 import { SITE_URL, absoluteUrl } from '@/lib/seo';
 
+import pages from '@/lib/site-pages.json';
+
 export const dynamic = 'force-static';
 
-const staticRoutes = [
-  '/',
-  '/notices',
-  '/deadlines',
-  '/colleges',
-  '/resources',
-  '/competitions',
-  '/knowledge',
-  '/offers',
-  '/gpa',
-  '/consulting',
-  '/pro',
-  '/me',
-  '/guide',
-  '/faq',
-  '/data-quality',
-  '/about',
-  '/terms',
-  '/privacy',
-  '/disclaimer'
-];
+const staticRoutes = [...pages.navigation.map(item => item.href), ...pages.public];
 
 function parseDate(value: string | undefined, fallback: Date) {
   if (!value) return fallback;

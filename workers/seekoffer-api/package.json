@@ -5,13 +5,14 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:stack": "node --test tests/local-stack.test.mjs",
     "test:snapshot": "node --test tests/snapshot-runtime.test.mjs",
     "test:fill-binding": "node --test tests/fill-binding-runtime.test.mjs tests/fill-binding-workerd.test.mjs",
-    "test:auth-runtime": "node ../../scripts/migration/test-auth-bootstrap-workerd.mjs",
+    "test:observability": "node --test tests/admin-observability.test.mjs",
     "test:payments": "node --test tests/payment-transactions.test.mjs",
     "test:commerce": "node --test tests/resource-commerce.test.mjs",
     "test:quota": "node --test tests/admin-read-budget.test.mjs tests/d1-read-budget.test.mjs tests/public-notice-resilience.test.mjs",
-    "predeploy:production": "npm run typecheck && npm run test:fill-binding && npm run test:quota && npm run test:payments && npm run test:commerce",
+    "predeploy:production": "npm run typecheck && npm test && npm run test:stack && npm run test:snapshot && npm run test:observability && npm run test:fill-binding && npm run test:quota && npm run test:payments && npm run test:commerce",
     "deploy:production": "wrangler deploy --config wrangler.production.jsonc",
     "build:production:dry-run": "wrangler deploy --dry-run --config wrangler.production.jsonc --outdir ../../artifacts/worker-production-dry-run",
     "dev:local": "wrangler dev --local",
@@ -19,5 +20,5 @@
     "build:local": "wrangler deploy --dry-run --outdir ../../artifacts/d1-worker-build"
   },
   "dependencies": { "jose": "6.2.12" },
-  "devDependencies": { "wrangler": "4.129.0", "@cloudflare/workers-types": "5.20260908.1", "typescript": "5.7.3", "@types/node": "22.10.7" }
+  "devDependencies": { "esbuild": "0.28.1", "miniflare": "5.20260903.0-alpha", "wrangler": "4.129.0", "@cloudflare/workers-types": "5.20260908.1", "typescript": "5.7.3", "@types/node": "22.10.7" }
 }

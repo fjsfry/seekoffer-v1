@@ -1,5 +1,6 @@
 'use client';
 
+import { SITE_ROUTES } from './site-contract';
 import {
   cloudflareApiErrorMessage,
   cloudflareApiOrigin,
@@ -57,15 +58,14 @@ export function isAdminApiConfigured() {
   return Boolean(cloudflareApiOrigin());
 }
 
-export async function invokeAdminApi<T>(payload: AdminApiPayload): Promise<AdminApiResponse<T>> {
+export async function invokeAdminApi<T>(payload: AdminApiPayload, signal?: AbortSignal): Promise<AdminApiResponse<T>> {
   if (!isAdminApiConfigured()) {
     throw new Error('当前无法完成登录，请稍后再试或联系管理员。');
   }
 
   return cloudflareRequest<AdminApiResponse<T>>(
-    '/v1/admin',
-    { method: 'POST', body: JSON.stringify(payload) },
-    true,
-    { retryReadOnly: payload.resource === 'me' && !payload.action }
+    SITE_ROUTES.admin,
+    { method: 'POST', body: JSON.stringify(payload), signal },
+    true
   );
 }

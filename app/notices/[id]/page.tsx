@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { NoticeDetailView } from '@/components/notice-detail-view';
-import { SiteShell } from '@/components/site-shell';
+import { NoticeDetailPageContent } from '@/components/notice-detail-page';
 import { formatNoticeDateOnly, getDisplayDiscipline, getDisplayNoticeDepartment, getDisplayProjectType, getDisplaySchoolName, normalizeNoticeTitle } from '@/lib/notice-display';
 import { baseNoticeProjects } from '@/lib/notice-source';
 import { sanitizeNoticeForPublicView } from '@/lib/notice-public-copy';
@@ -129,9 +128,9 @@ export default async function NoticeDetailPage({
   ];
 
   return (
-    <SiteShell>
+    <>
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdScript(noticeJsonLd)} />
-      <NoticeDetailView project={sanitizeNoticeForPublicView(project)} returnHref="/notices" />
-    </SiteShell>
+      <NoticeDetailPageContent id={id} initialProject={sanitizeNoticeForPublicView(project)} />
+    </>
   );
 }

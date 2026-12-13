@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import Link from 'next/link';
 import {
   BellRing,
   CalendarDays,
@@ -280,6 +281,14 @@ export default function DesktopDownloadPage() {
         </div>
       </section>
 
+      <section aria-labelledby="extension-download-heading" className="rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-soft">
+        <h2 id="extension-download-heading" className="text-xl font-semibold text-ink">寻鹿闪填浏览器插件</h2>
+        <p className="my-3 text-sm leading-7 text-slate-600">在 Chrome 或 Edge 建立保研档案，核对后填入报名页。基础填写无需登录。</p>
+        <Link className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand underline" href="/guide/fill-assistant/">
+          下载安装包与安装指南
+        </Link>
+      </section>
+
       <section
         data-download-surface="faq"
         className="rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"
@@ -316,7 +325,7 @@ function DesktopWorkbenchPreview() {
     <div className="relative mx-auto w-full max-w-[690px] lg:mx-0">
       <figure className="relative overflow-hidden rounded-[26px] border border-white/90 bg-white p-2 shadow-[0_28px_80px_rgba(18,32,38,0.16)] sm:p-3">
         <Image
-          src="/desktop/seekoffer-workbench-download-v0.2.22.png"
+          src="/desktop/seekoffer-workbench-download.png"
           alt="寻鹿桌面端全部申请工作台，展示申请状态、截止时间、下一步动作与材料进度"
           width={1668}
           height={900}

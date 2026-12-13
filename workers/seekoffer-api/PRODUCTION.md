@@ -1,7 +1,9 @@
 # Production API and D1 read budget
 
-The deployed API is `snapshot-worker.ts` with `wrangler.production.jsonc`.
-The production source is tracked on `codex/online-reconciliation-20261005`.
+The production **entry point** is `src/snapshot-worker.ts` with `wrangler.production.jsonc`.
+This website candidate integrates the API from `codex/online-reconciliation-20261005`;
+it is not evidence of a deployment. Verify the deployed version and compare any
+intervening changes before promoting a commit from this branch.
 Do not deploy an older local checkout or the legacy `index.ts` entry point.
 The repository's `main` branch currently owns the scheduled ingestion scripts;
 it is not the production API source. Do not merge unrelated frontend snapshots
@@ -9,15 +11,18 @@ just to update the API or its scheduled health checks.
 
 ## Release gate
 
-From the repository root, use:
+From the repository root, install both lockfiles and run `npm run check:release`.
+This includes a dry run, not a deploy. Check [the website release procedure](../../docs/site-architecture.md)
+and compare bindings, secrets, deployed Worker and schema first. Only on explicit
+release approval, from the verified clean commit:
 
 ```sh
 npm run deploy:production --prefix workers/seekoffer-api
 ```
 
 The predeploy hook runs type checking, account-bound fill, read-budget, payment and commerce tests.
-The quota CI workflow also runs on changes to the Worker. Keep the API worktree
-clean, commit the patch and push its production branch before deployment.
+The website CI runs on changes to the Worker. Do not copy this folder in
+isolation: the Worker imports shared TypeScript from the repository root.
 
 Use `npm run build:production:dry-run --prefix workers/seekoffer-api` for a local
 production bundle. `build:local` uses the older prototype config and is not a
@@ -31,7 +36,8 @@ the switch with `FILL_AUTHORIZATION_MAINTENANCE`. Entitlement/order reads and
 unrelated business/payment operations retain their existing controls. The
 production config deliberately starts with this switch `false`.
 
-Deploy the new Worker with filling closed before applying exactly
+First verify whether migration 0016 is present. If missing and specifically
+approved, deploy the new Worker with filling closed before applying exactly
 `migrations/d1/snapshot/0016_bound_fill_grants.sql`. The new Worker rejects the
 old public token-only consume route even while filling is closed. Migration
 0016 keeps historical records, forbids binding mutation, and rejects a late
@@ -58,14 +64,23 @@ identity for this controlled cutover. See
 - Equivalent public filters share their count-cache key.
 - Optional large scans reserve 100,000 rows before executing. Reservations and
   actual row usage are shared atomically through `_runtime_state` across workers.
-- The configured optional-scan budget is 2,500,000 rows/day. Indexed identity,
-  per-user data, notice-ID and payment lookups remain available when it is spent.
+- In `wrangler.production.jsonc`, optional scans have **1,500,000** rows/day;
+  `d1-read-budget.ts` reserves separate pools of **1,000,000** for classified
+  searches and **500,000** for indexed feed pages. The fallback limit for
+  deployments without an override is not the active production configuration.
+  Indexed identity, per-user, notice-ID and payment lookups remain outside
+  those classified pools, but still require D1 availability.
 - Uncertain failed scans keep their reservation. Failed cache refreshes back off.
 - A confirmed provider incident can set `D1_QUOTA_PAUSE_UNTIL` to the known reset
   timestamp. Public cache hits remain available, while uncached public reads and
   ingestion defer without D1 access. This incident pause expires automatically;
   it must not be set as a permanent disable flag.
-- Cache JSON must fit the database's 128 KiB constraint.
+- Small `_notice_query_cache` entries are capped at 128 KiB. Larger public
+  metadata, page and search entries use `_public_notice_cache` (migration 0013,
+  1,800,000 bytes). Private responses must never use shared HTTP caching.
+- The production pageview and desktop-attempt counters have independent
+  daily intake limits (300 pageviews and 100 download attempts). They describe
+  collected traffic and button clicks, not unique installs or total demand.
 - All limits reset at UTC midnight, or 08:00 in Asia/Shanghai. Admin daily cards
   separately roll over at Beijing midnight.
 

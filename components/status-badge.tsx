@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { DeadlineLevel } from '@/lib/mock-data';
+import type { DeadlineLevel } from '@/lib/application-model';
 import { getDeadlineBadgeMeta } from '@/lib/deadline-display';
 
 type BadgeTone =

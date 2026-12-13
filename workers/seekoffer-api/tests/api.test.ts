@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';
 import {generateKeyPair,SignJWT} from 'jose';import worker,{type Env} from '../src/index.ts';import {verifyIdentity,resolveOwner} from '../src/auth.ts';
 function dbAdapter(db:DatabaseSync){return {prepare(sql:string){let args:unknown[]=[];const query={bind(...input:unknown[]){args=input;return query;},async first(){return db.prepare(sql).get(...args as never[])||null;},async all(){return {results:db.prepare(sql).all(...args as never[]),success:true};}};return query;}} as unknown as D1Database;}
-const schema=readFileSync(new URL('../../../migrations/d1/0001_core_prototype.sql',import.meta.url),'utf8');
+const schema=readFileSync(new URL('./fixtures/legacy/0001_core_prototype.sql',import.meta.url),'utf8');
 test('SQLite source verifies public pagination/projection, hidden rows and indexed plan',async()=>{
  const db=new DatabaseSync(':memory:');db.exec(schema);const ref='mnotoltpythkayguhnrk';
  for(let i=0;i<45;i++){const summary=JSON.stringify({id:'n'+i,projectName:'中文通知'+i,admin_review_note:'private-field'});db.prepare('INSERT INTO notices VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(ref,'n'+i,'北京大学','学院','中文通知'+i,'预推免','计算机','北京','985','申请通知',2026,'2026-09-08',null,null,'中文通知'+i,summary,summary,i===44?1:0,null,i===43?'hidden':'published',null);}

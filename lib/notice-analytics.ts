@@ -5,7 +5,7 @@ import {
   getDisplaySchoolName,
   normalizeNoticeTitle
 } from '@/lib/notice-display';
-import type { PublicNoticeProject } from '@/lib/mock-data';
+import type { PublicNoticeProject } from '@/lib/application-model';
 
 export const noticeStageFilters = ['全部', '夏令营', '预推免', '推免'] as const;
 export type NoticeStageFilter = (typeof noticeStageFilters)[number];

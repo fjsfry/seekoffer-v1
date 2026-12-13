@@ -8,10 +8,9 @@ type PendingRequest<T> = {
   promise: Promise<T>;
 };
 
-export function createKeyedRequestCache<T>(ttlMs: number) {
+export function createKeyedRequestCache<T>(ttlMs: number, maxEntries = Infinity) {
   const cache = new Map<string, KeyedCacheEntry<T>>();
   const pendingRequests = new Map<string, PendingRequest<T>>();
-  const latestRequestIds = new Map<string, number>();
   let nextRequestId = 0;
 
   function get(key: string) {
@@ -20,7 +19,9 @@ export function createKeyedRequestCache<T>(ttlMs: number) {
 
   function set(key: string, value: T, syncedAt = Date.now()) {
     if (!key) return;
+    cache.delete(key);
     cache.set(key, { value, syncedAt });
+    if (cache.size > maxEntries) cache.delete(cache.keys().next().value!);
   }
 
   function isFresh(key: string, now = Date.now()) {
@@ -43,13 +44,12 @@ export function createKeyedRequestCache<T>(ttlMs: number) {
     }
 
     const requestId = ++nextRequestId;
-    latestRequestIds.set(key, requestId);
     const promise = Promise.resolve()
       .then(() => fetcher(key))
       .then((value) => {
         // A forced refresh can supersede an older in-flight request. Only the
         // newest request for this key is allowed to replace its cache entry.
-        if (latestRequestIds.get(key) === requestId) {
+        if (pendingRequests.get(key)?.requestId === requestId) {
           set(key, value);
         }
         return value;
@@ -68,6 +68,10 @@ export function createKeyedRequestCache<T>(ttlMs: number) {
     get,
     set,
     isFresh,
-    request
+    request,
+    invalidate() {
+      pendingRequests.clear();
+      for (const entry of cache.values()) entry.syncedAt = -Infinity;
+    }
   };
 }

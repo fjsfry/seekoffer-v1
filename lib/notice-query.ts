@@ -21,7 +21,7 @@ import {
   matchesSchoolRange,
   type SchoolRangeFilter
 } from './notice-taxonomy';
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 
 export const noticeSortOptions = ['deadline', 'publish', 'updated', 'school'] as const;
 export const noticeProgressOptions = ['全部', '报名中', '未开始', '已结束'] as const;

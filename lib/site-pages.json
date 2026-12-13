@@ -1,0 +1,23 @@
+{
+  "navigation": [
+    { "href": "/", "label": "首页" },
+    { "href": "/notices", "label": "通知库" },
+    { "href": "/competitions", "label": "竞赛库" },
+    { "href": "/colleges", "label": "院校库" },
+    { "href": "/resources", "label": "资源库" },
+    { "href": "/offers", "label": "Offer 圈" },
+    { "href": "/pro", "label": "Pro" }
+  ],
+  "public": [
+    "/deadlines", "/download", "/knowledge", "/gpa", "/consulting", "/pro/service",
+    "/guide", "/guide/fill-assistant", "/faq", "/data-quality", "/about", "/terms",
+    "/privacy", "/disclaimer", "/community", "/resources/complete-application-kit", "/resources/xunlu-autofill"
+  ],
+  "workspace": ["/me", "/me/membership", "/me/orders", "/applications", "/calendar", "/todos", "/publish"],
+  "transaction": ["/checkout", "/resources/order-success", "/resources/purchases"],
+  "admin": [
+    "/admin", "/admin/login", "/admin/dashboard", "/admin/notices", "/admin/notices/new", "/admin/offers",
+    "/admin/payments", "/admin/downloads", "/admin/users", "/admin/feedback", "/admin/logs", "/admin/settings", "/admin/crawlers"
+  ],
+  "query": ["/notices/detail"]
+}

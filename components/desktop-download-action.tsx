@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2, Copy, Download, Monitor } from 'lucide-react';
 import { PUBLISHED_DESKTOP_RELEASE } from '@/lib/desktop-public-release';
+import { trackDesktopDownloadAttempt } from '@/lib/desktop-download-analytics';
+import { ArrowRight, CheckCircle2, Copy, Download, Monitor } from 'lucide-react';
 
 type DetectedPlatform = 'unknown' | 'windows' | 'other';
 
@@ -11,11 +12,16 @@ const verificationUrl = PUBLISHED_DESKTOP_RELEASE.verificationUrl;
 
 export function DesktopDownloadAction() {
   const [platform, setPlatform] = useState<DetectedPlatform>('unknown');
+  const downloadAttemptIdRef = useRef('');
+  const downloadStartedRef = useRef(false);
+  const mountedRef = useRef(false);
   const [downloadStarted, setDownloadStarted] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     setPlatform(/Windows/i.test(window.navigator.userAgent) ? 'windows' : 'other');
+    return () => { mountedRef.current = false; };
   }, []);
 
   const platformMessage =
@@ -45,20 +51,38 @@ export function DesktopDownloadAction() {
     setLinkCopied(true);
   }
 
+  async function startDownload(event: MouseEvent<HTMLAnchorElement>) {
+    // Modified clicks keep native browser navigation and never wait on analytics.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (downloadStartedRef.current) return;
+    downloadStartedRef.current = true;
+    setDownloadStarted(true);
+    try {
+      const attemptId = downloadAttemptIdRef.current || window.crypto?.randomUUID?.() || '';
+      downloadAttemptIdRef.current = attemptId;
+      await trackDesktopDownloadAttempt(attemptId);
+    } catch {
+      // Missing browser crypto must not prevent the fixed installer download.
+    } finally {
+      if (mountedRef.current) window.location.assign(PUBLISHED_DESKTOP_RELEASE.installerUrl);
+    }
+  }
+
   return (
     <div className="mt-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        {platform === 'windows' ? (
-          <a
-            href={PUBLISHED_DESKTOP_RELEASE.installerUrl}
-            onClick={() => setDownloadStarted(true)}
-            className="group inline-flex min-h-12 items-center justify-center gap-2.5 rounded-2xl bg-brand px-6 py-3.5 text-sm font-semibold text-white shadow-float transition duration-200 hover:-translate-y-0.5 hover:bg-brand-deep focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20"
-            aria-describedby="desktop-download-platform-note"
-          >
-            {downloadStarted ? <CheckCircle2 className="h-5 w-5" /> : <Download className="h-5 w-5" />}
-            {downloadStarted ? '下载已开始' : '下载 Windows 版'}
-            {!downloadStarted ? <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" /> : null}
-          </a>
+        {platform !== 'other' ? (
+            <a
+              href={PUBLISHED_DESKTOP_RELEASE.installerUrl}
+              onClick={startDownload}
+              className="group inline-flex min-h-12 items-center justify-center gap-2.5 rounded-2xl bg-brand px-6 py-3.5 text-sm font-semibold text-white shadow-float transition duration-200 hover:-translate-y-0.5 hover:bg-brand-deep focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20"
+              aria-describedby="desktop-download-platform-note"
+            >
+              {downloadStarted ? <CheckCircle2 className="h-5 w-5" /> : <Download className="h-5 w-5" />}
+              {downloadStarted ? '下载已开始' : '下载 Windows 版'}
+              {!downloadStarted ? <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" /> : null}
+            </a>
         ) : (
           <Link
             href={platform === 'other' ? '/me' : '#windows-download'}

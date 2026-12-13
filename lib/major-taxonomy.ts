@@ -1,4 +1,4 @@
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 import {
   getDisplayDiscipline,
   getDisplayNoticeDepartment,

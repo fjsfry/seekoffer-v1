@@ -138,7 +138,7 @@ const faqs = [
   },
   {
     question: '档案会自动同步吗？',
-    answer: '不会。档案默认保存在当前浏览器中；只有你登录后主动开启备份，才会进行加密同步。'
+    answer: '档案保存在当前浏览器中。云备份需要你登录后输入保险箱口令并主动上传。'
   },
   {
     question: '是否支持所有高校报名系统？',
@@ -332,10 +332,10 @@ export default function XunluAutofillPage() {
 
             <div className="mt-8 flex flex-wrap gap-3">
               <a
-                href="#workflow"
+                href="/guide/fill-assistant/"
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-brand px-5 py-3 text-sm font-semibold text-white shadow-[0_14px_30px_rgba(23,73,77,0.22)] transition hover:-translate-y-0.5 hover:bg-brand-deep focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20"
               >
-                看看怎么使用
+                下载插件与安装指南
                 <ArrowRight className="h-4 w-4" />
               </a>
               <Link

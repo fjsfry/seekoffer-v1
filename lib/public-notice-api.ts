@@ -1,10 +1,12 @@
+import { createKeyedRequestCache } from './keyed-request-cache';
+import { readNoticeBatches } from './workspace-api';
+import { SITE_ROUTES } from './site-contract';
 import { CloudflareApiError, cloudflareRequest } from './cloudflare-api';
 import { buildPublicNoticeSearchResult, type PublicNoticeSearchResponse } from './public-notice-search';
 import { filterMainNoticeProjects } from './notice-quality';
-import { baseNoticeProjects } from './notice-source';
 import { toNoticeListItem, type NoticeListItem } from './notice-record';
 import type { NoticeSearchFilters } from './notice-query';
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 
 export type PublicNoticeDataSource = 'cloudflare' | 'bundled';
 
@@ -17,17 +19,63 @@ type DeadlineNoticeResponse = {
   items: NoticeListItem[];
   source: PublicNoticeDataSource;
   servedAt: string;
+  stale?: boolean;
 };
 
 type RemoteNoticeSearchResponse = Omit<PublicNoticeSearchResponse, 'source'> & {
   source?: string;
 };
 
-const searchCache = new Map<string, { cachedAt: number; data: PublicNoticeSearchResponse }>();
-const CACHE_TTL = 5 * 60_000;
+function validPage(page: RemoteNoticeSearchResponse) {
+  const { pagination, stats, sideData, facets } = page ?? {};
+  const nonNegative = (value: number) => Number.isSafeInteger(value) && value >= 0;
+  const notices = (items: NoticeListItem[]) =>
+    Array.isArray(items) &&
+    items.every(
+      (item) =>
+        typeof item?.id === 'string' && item.id && typeof item.projectName === 'string' && Array.isArray(item.tags)
+    );
+  return (
+    notices(page?.items) &&
+    Number.isFinite(Date.parse(page.servedAt)) &&
+    nonNegative(pagination?.total) &&
+    nonNegative(pagination.page) &&
+    pagination.page >= 1 &&
+    nonNegative(pagination.totalPages) &&
+    pagination.totalPages >= pagination.page &&
+    nonNegative(pagination.pageSize) &&
+    pagination.pageSize > 0 &&
+    page.items.length <= pagination.pageSize &&
+    nonNegative(stats?.total2026) &&
+    nonNegative(stats.todayUpdates) &&
+    nonNegative(stats.deadlineWithin3Days) &&
+    notices(sideData?.urgentProjects) &&
+    notices(sideData.latestProjects) &&
+    Array.isArray(sideData.topColleges) &&
+    Array.isArray(sideData.todaySchoolUpdates?.rows) &&
+    [facets?.schools, facets?.regions, facets?.categories, facets?.disciplines, facets?.collegeStats].every(
+      Array.isArray
+    )
+  );
+}
 
-function cacheKey(filters: NoticeSearchFilters, page: number, pageSize: number) {
-  return JSON.stringify({ filters, page, pageSize });
+const searchCache = createKeyedRequestCache<PublicNoticeSearchResponse>(5 * 60_000, 40);
+
+function mayUseFallback(error: unknown) {
+  if (error instanceof CloudflareApiError) {
+    return [0, 402, 429].includes(error.status) || error.status >= 500;
+  }
+  return error instanceof TypeError;
+}
+
+// Cancellation belongs to a single subscriber, not the shared network read.
+function subscribe<T>(request: Promise<T>, signal?: AbortSignal) {
+  if (!signal) return request;
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    request.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
+  });
 }
 
 function buildNoticeSearchParams(filters: NoticeSearchFilters, page: number, pageSize: number) {
@@ -59,16 +107,13 @@ function buildNoticeSearchParams(filters: NoticeSearchFilters, page: number, pag
   return params;
 }
 
-function bundledCatalog() {
+async function bundledCatalog() {
+  const { baseNoticeProjects } = await import('./notice-source');
   return filterMainNoticeProjects(baseNoticeProjects);
 }
 
-function buildBundledSearchResult(
-  filters: NoticeSearchFilters,
-  page: number,
-  pageSize: number
-) {
-  return buildPublicNoticeSearchResult(bundledCatalog(), filters, {
+async function buildBundledSearchResult(filters: NoticeSearchFilters, page: number, pageSize: number) {
+  return buildPublicNoticeSearchResult(await bundledCatalog(), filters, {
     page,
     pageSize,
     source: 'bundled'
@@ -76,7 +121,7 @@ function buildBundledSearchResult(
 }
 
 export function clearPublicNoticeSearchCache() {
-  for (const entry of searchCache.values()) entry.cachedAt = 0;
+  searchCache.invalidate();
 }
 
 export async function fetchPublicNoticeSearch(
@@ -84,55 +129,60 @@ export async function fetchPublicNoticeSearch(
   page: number,
   options: { pageSize?: number; signal?: AbortSignal } = {}
 ) {
-  if (options.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-
+  options.signal?.throwIfAborted();
   const pageSize = options.pageSize || 16;
-  const key = cacheKey(filters, page, pageSize);
+  const key = buildNoticeSearchParams(filters, page, pageSize).toString();
   const cached = searchCache.get(key);
-  if (cached && Date.now() - cached.cachedAt < (cached.data.source === 'bundled' || cached.data.stale ? 30000 : CACHE_TTL)) return cached.data;
+  if (
+    cached &&
+    (cached.value.source === 'bundled' || cached.value.stale
+      ? Date.now() - cached.syncedAt < 30_000
+      : searchCache.isFresh(key))
+  )
+    return cached.value;
 
-  try {
-    const params = buildNoticeSearchParams(filters, page, pageSize);
-    const result = await cloudflareRequest<RemoteNoticeSearchResponse>(
-      `/v1/notices?${params.toString()}`,
-      { signal: options.signal }
-    );
-    const data = { ...result, source: 'cloudflare' as const };
-    searchCache.set(key, { cachedAt: Date.now(), data });
-    if (searchCache.size > 40) searchCache.delete(searchCache.keys().next().value!);
-    return data;
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    if (error instanceof CloudflareApiError && error.status < 500 && error.status !== 402 && error.status !== 429) throw error;
-    const fallbackReason = error instanceof CloudflareApiError && ['READ_BUDGET_EXHAUSTED', 'PUBLIC_REFRESH_IN_PROGRESS'].includes(error.code || '')
-      ? 'busy' as const : error instanceof CloudflareApiError && error.status === 402 ? 'quota' as const : 'network' as const;
-    const data: PublicNoticeSearchResponse = cached?.data.source === 'cloudflare' && Date.now() - Date.parse(cached.data.servedAt) < 10 * 60000
-      ? { ...cached.data, stale: true, fallbackReason }
-      : { ...buildBundledSearchResult(filters, page, pageSize), fallbackReason };
-    searchCache.set(key, { cachedAt: Date.now(), data });
-    return data;
-  }
+  return subscribe(
+    searchCache.request(key, async () => {
+      try {
+        const result = await cloudflareRequest<RemoteNoticeSearchResponse>(SITE_ROUTES.notices + '?' + key);
+        if (!validPage(result)) {
+          throw new CloudflareApiError(502, 'INVALID_RESPONSE');
+        }
+        return { ...result, source: 'cloudflare' as const };
+      } catch (error) {
+        if (!mayUseFallback(error)) throw error;
+        const fallbackReason =
+          error instanceof CloudflareApiError &&
+          ['READ_BUDGET_EXHAUSTED', 'PUBLIC_REFRESH_IN_PROGRESS'].includes(error.code || '')
+            ? ('busy' as const)
+            : error instanceof CloudflareApiError && error.status === 402
+              ? ('quota' as const)
+              : ('network' as const);
+        const last = cached?.value;
+        return last?.source === 'cloudflare' && Date.now() - Date.parse(last.servedAt) < 600_000
+          ? { ...last, stale: true, fallbackReason }
+          : { ...(await buildBundledSearchResult(filters, page, pageSize)), fallbackReason };
+      }
+    }),
+    options.signal
+  );
 }
 
 export async function fetchPublicNoticesByIds(ids: string[], signal?: AbortSignal): Promise<NoticeByIdsResponse> {
   if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const wanted = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean))).slice(0, 100);
-  if (!wanted.length) return { items: [], source: 'cloudflare' };
-
+  const wanted = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  const items: NoticeListItem[] = [];
+  const remaining = new Set(wanted);
   try {
-    const result = await cloudflareRequest<{ items?: NoticeListItem[] }>(
-      '/v1/notices/by-ids',
-      { method: 'POST', body: JSON.stringify({ ids: wanted }), signal }
-    );
-    return { items: Array.isArray(result.items) ? result.items : [], source: 'cloudflare' };
+    for await (const batch of readNoticeBatches(wanted, undefined, signal)) {
+      for (const id of batch.requestedIds) remaining.delete(id);
+      items.push(...(batch.items as NoticeListItem[]));
+    }
+    return { items, source: 'cloudflare' };
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    return {
-      items: bundledCatalog()
-        .filter((row) => wanted.includes(row.id))
-        .map(toNoticeListItem),
-      source: 'bundled'
-    };
+    if (signal?.aborted || !mayUseFallback(error)) throw error;
+    const fallback = (await bundledCatalog()).filter((row) => remaining.has(row.id)).map(toNoticeListItem);
+    return { items: [...items, ...fallback], source: 'bundled' };
   }
 }
 
@@ -162,20 +212,35 @@ export async function fetchPublicDeadlineNotices(signal?: AbortSignal): Promise<
   return {
     items: result.items,
     source: result.source,
-    servedAt: result.servedAt
+    servedAt: result.servedAt,
+    stale: result.stale
   };
 }
 
-export async function fetchPublicNoticeById(id: string) {
+export async function fetchPublicNoticeById(id: string, signal?: AbortSignal) {
   const normalizedId = id.trim();
   if (!normalizedId) return null;
 
   try {
-    return await cloudflareRequest<PublicNoticeProject>(
-      `/v1/notices/${encodeURIComponent(normalizedId)}`
+    const notice = await cloudflareRequest<PublicNoticeProject>(
+      `${SITE_ROUTES.notices}/${encodeURIComponent(normalizedId)}`,
+      { signal, cache: 'no-cache' }
     );
+    if (
+      notice?.id !== normalizedId ||
+      !Array.isArray(notice.tags) ||
+      !Array.isArray(notice.materialsRequired) ||
+      !Array.isArray(notice.changeLog) ||
+      !Array.isArray(notice.historyRecords)
+    ) {
+      throw new CloudflareApiError(502, 'INVALID_RESPONSE');
+    }
+    return notice;
   } catch (error) {
     if (error instanceof CloudflareApiError && [401, 403, 404].includes(error.status)) return null;
-    return bundledCatalog().find((item) => item.id === normalizedId) || null;
+    if (signal?.aborted || !mayUseFallback(error)) throw error;
+    const local = (await bundledCatalog()).find((item) => item.id === normalizedId);
+    if (!local) throw error;
+    return local;
   }
 }

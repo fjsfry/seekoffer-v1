@@ -1,4 +1,4 @@
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 import { getDisplayNoticeDepartment } from './notice-display';
 
 export type NoticeQualityTier = 'clean' | 'p0' | 'p1' | 'p2';

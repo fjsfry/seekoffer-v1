@@ -1,5 +1,5 @@
 import {ApiError} from './auth.ts';
-import {boundedBody} from './index.ts';
+import {boundedBody} from './request-contract.ts';
 
 export const publicPost="p.review_status='approved' AND p.hidden_at IS NULL AND p.deleted_at IS NULL";
 const results=['录取','放弃','候补','补录传闻','官方确认'];

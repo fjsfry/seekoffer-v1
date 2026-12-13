@@ -1,3 +1,5 @@
-import AdminOperationsPage from '../crawlers/page';
+import { AdminOperations } from '@/components/admin-operations';
 
-export default AdminOperationsPage;
+export default function Page() {
+  return <AdminOperations activeSection="users" />;
+}

@@ -1,4 +1,4 @@
-import type {PublicNoticeProject} from '../../../lib/mock-data';
+import type {PublicNoticeProject} from '../../../lib/application-model';
 import {mapNoticeRowToProject,toNoticeListItem} from '../../../lib/notice-record';
 import {shouldShowInMainNoticeFlow} from '../../../lib/notice-quality';
 import {getDisplaySchoolName,getDisplayNoticeDepartment,getDisplayDiscipline,normalizeNoticeTitle} from '../../../lib/notice-display';

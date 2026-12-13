@@ -1,5 +1,12 @@
 {
   "framework": null,
+  "headers": [{
+    "source": "/downloads/baoyan-autofill-v1.16.0.zip",
+    "headers": [
+      { "key": "Content-Disposition", "value": "attachment; filename=\"baoyan-autofill-v1.16.0.zip\"" },
+      { "key": "X-Content-Type-Options", "value": "nosniff" }
+    ]
+  }],
   "buildCommand": "npm run build",
   "outputDirectory": ".next-web",
   "rewrites": [
@@ -11,5 +18,6 @@
       "source": "/baidu_verify_codeva-x5pn9knuby.html",
       "destination": "/baidu_verify_codeva-x5pn9knuby/"
     }
-  ]
+  ],
+  "installCommand": "npm ci --no-audit --no-fund"
 }

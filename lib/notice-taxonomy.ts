@@ -1,4 +1,4 @@
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 
 export type SchoolRangeFilter = '全部' | '985' | '211' | '双一流' | '其他';
 

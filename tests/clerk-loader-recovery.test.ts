@@ -60,3 +60,13 @@ it('bounds SDK initialization and token retrieval', async () => {
   await vi.advanceTimersByTimeAsync(20000);
   await token;
 });
+
+it('does not silently initialize production identity in a local preview', async () => {
+  vi.stubEnv('NEXT_PUBLIC_CLERK_ISSUER', '');
+  vi.stubGlobal('window', { location: { hostname: '127.0.0.1' } });
+  try {
+    const { getClerk } = await import('../lib/clerk-browser');
+    await expect(getClerk()).rejects.toThrow('本地预览');
+    expect(scripts).toHaveLength(0);
+  } finally { vi.unstubAllEnvs(); }
+});

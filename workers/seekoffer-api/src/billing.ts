@@ -1,3 +1,4 @@
+import {APPLICATION_ACCESS} from '../../../lib/site-contract';
 import {ApiError} from './auth.ts';
 import {FILL_AUTHORIZATION_URL,fillRequestId,validateFillGrant,validateOwnedFillGrant,type FillGrant} from './fill-grant.ts';
 import {isoMicro} from './payments/transaction.ts';
@@ -7,13 +8,13 @@ const orderColumns='id,plan_id,provider,out_trade_no,amount_cents,currency,statu
 function only(body:Row,keys:string[]){if(Object.keys(body).some(k=>!keys.includes(k)))throw new ApiError(400,'UNSUPPORTED_BILLING_FIELD');}
 export function billingMonth(now=Date.now()){const local=new Date(now+28800000);return{periodStart:isoMicro(Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),1)-28800000),periodEnd:isoMicro(Date.UTC(local.getUTCFullYear(),local.getUTCMonth()+1,1)-28800000)};}
 function active(row:Row|null,now:number){return row?.status==='active'&&(!row.starts_at||Date.parse(String(row.starts_at))<=now)&&(!row.expires_at||Date.parse(String(row.expires_at))>now);}
-export async function billingPlans(db:D1Database){const result=await db.prepare('SELECT id,name,description,price_cents,currency,duration_days,benefits,sort_order,is_recommended FROM main__billing_plans WHERE is_active=1 ORDER BY sort_order,id').all<Row>();return{plans:result.results.map(r=>({...r,benefits:JSON.parse(String(r.benefits)),is_recommended:Boolean(r.is_recommended)})),freeLimit:5,freeFillLimit,providers:{wechat:false,alipay:false},purchasesAvailable:false};}
+export async function billingPlans(db:D1Database){const result=await db.prepare('SELECT id,name,description,price_cents,currency,duration_days,benefits,sort_order,is_recommended FROM main__billing_plans WHERE is_active=1 ORDER BY sort_order,id').all<Row>();return{plans:result.results.map(r=>({...r,benefits:JSON.parse(String(r.benefits)),is_recommended:Boolean(r.is_recommended)})),...APPLICATION_ACCESS,freeFillLimit,providers:{wechat:false,alipay:false},purchasesAvailable:false};}
 async function usage(db:D1Database,owner:string,isPro:boolean,now:number){const period=billingMonth(now);const used=await db.prepare("SELECT count(*) AS n FROM main__billing_fill_sessions WHERE user_id=? AND status='consumed' AND tier='free' AND consumed_at>=? AND consumed_at<?").bind(owner,period.periodStart,period.periodEnd).first<number>('n');return{used:used??0,limit:isPro?null:freeFillLimit,remaining:isPro?null:Math.max(0,freeFillLimit-(used??0)),unlimited:isPro,...period};}
 export async function billingEntitlement(db:D1Database,owner:string,now=Date.now()){
  const row=await db.prepare('SELECT user_id,plan_id,status,starts_at,expires_at,source_order_id,metadata FROM main__user_entitlements WHERE user_id=?').bind(owner).first<Row>();const isPro=active(row,now);
  const entitlement=row?{...row,status:row.status==='active'&&!isPro?(row.starts_at&&Date.parse(String(row.starts_at))>now?'free':'expired'):row.status,metadata:JSON.parse(String(row.metadata||'{}'))}:{user_id:owner,plan_id:null,status:'free',starts_at:null,expires_at:null};
- const [plans,applicationCount,fillUsage,temporary]=await Promise.all([billingPlans(db),db.prepare('SELECT count(*) n FROM main__applications WHERE user_id=?').bind(owner).first<number>('n'),usage(db,owner,isPro,now),db.prepare("SELECT value FROM _runtime_state WHERE key='website_recovery_application_quota'").first<string>('value')]);
- return{...plans,entitlement,isPro,applicationCount:applicationCount??0,fillUsage,temporaryUnlimitedApplications:temporary==='unlimited'};
+ const [plans,applicationCount,fillUsage]=await Promise.all([billingPlans(db),db.prepare('SELECT count(*) n FROM main__applications WHERE user_id=?').bind(owner).first<number>('n'),usage(db,owner,isPro,now)]);
+ return{...plans,entitlement,isPro,applicationCount:applicationCount??0,fillUsage};
 }
 async function sha(value:string){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(b=>b.toString(16).padStart(2,'0')).join('');}
 function activeAccountSql(owner: string, time: string) {

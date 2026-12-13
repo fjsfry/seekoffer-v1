@@ -6,13 +6,13 @@ import {overrideStatements} from './notice-overrides.ts';
 import {prepareNoticeOrder} from './notice-order';
 import {readPaymentMonitor} from './payments/payment-monitor.ts';
 import {readPaymentMonitorOrder} from './payments/payment-monitor.ts';
-import {readDownloadMonitor} from './download-analytics.ts';
+import {readDownloadMonitor,readDownloadSummary} from './download-analytics.ts';
 import type {DownloadConfig} from './download-analytics.ts';
 import {cachedAdminRead,adminNoticeStatistics,ADMIN_AGGREGATE_TTL} from './admin-read-cache.ts';
 import {readScanBudget,type ReadBudgetConfig} from './d1-read-budget.ts';
 export type Admin={email:string;name:string;role:string;status:string;ownerId?:string};
-const permissions:Record<string,string[]>={super_admin:['overview','content','users','payments','settings','logs'],ops_manager:['overview','content','users','payments','logs'],content_reviewer:['overview','content'],readonly_admin:['overview','payments','logs']};
-function permit(admin:Admin,permission:string){if(!permissions[admin.role]?.includes(permission))throw new ApiError(403,'ADMIN_PERMISSION_DENIED');}
+import {adminCan,isAdminRole,type AdminPermission} from '../../../lib/admin-policy';
+function permit(admin:Admin,permission:AdminPermission){if(!adminCan(admin.role,permission))throw new ApiError(403,'ADMIN_PERMISSION_DENIED');}
 function str(value:unknown,max=200){if(value===undefined||value===null)return '';if(typeof value!=='string'||value.length>max||/[\u0000-\u001f]/.test(value))throw new ApiError(400,'INVALID_FILTER');return value.trim();}
 function multiline(value:unknown,max:number){if(value===undefined||value===null)return '';if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value))throw new ApiError(400,'INVALID_TEXT');return value.trim();}
 function int(value:unknown,defaultValue:number,max:number){const n=value===undefined?defaultValue:Number(value);if(!Number.isSafeInteger(n)||n<1||n>max)throw new ApiError(400,'INVALID_PAGE');return n;}
@@ -22,7 +22,7 @@ function today(offset=0){return new Date(Date.parse(new Date(Date.now()+28800000
 function parse(row:Record<string,unknown>){const r={...row};for(const k of ['value','before_data','after_data'])if(typeof r[k]==='string')r[k]=JSON.parse(r[k] as string);for(const k of ['is_anonymous','is_official','is_private','is_verified'])if(k in r)r[k]=Boolean(r[k]);return r;}
 export async function requireSnapshotAdmin(db:D1Database,owner:string,identity:{issuer:string;subject:string},config:BootstrapConfig,fetcher:typeof fetch){
  const user=await readClerkUser(identity,config,fetcher),email=user.email_addresses.find(e=>e.id===user.primary_email_address_id)?.email_address?.toLowerCase();if(!email)throw new ApiError(403,'ADMIN_REQUIRED');
- const admin=await db.prepare("SELECT email,name,role,status FROM main__admin_users WHERE lower(email)=? AND status='active' AND (user_id=? OR user_id IS NULL)").bind(email,owner).first<Admin>();if(!admin||!permissions[admin.role])throw new ApiError(403,'ADMIN_REQUIRED');return{...admin,ownerId:owner};
+ const admin=await db.prepare("SELECT email,name,role,status FROM main__admin_users WHERE lower(email)=? AND status='active' AND (user_id=? OR user_id IS NULL)").bind(email,owner).first<Admin>();if(!admin||!isAdminRole(admin.role))throw new ApiError(403,'ADMIN_REQUIRED');return{...admin,ownerId:owner};
 }
 async function clerkUsers(params:URLSearchParams,config:BootstrapConfig,fetcher:typeof fetch){
  if(!config.CLERK_BACKEND_SECRET)throw new ApiError(503,'ACCOUNT_PROVISIONING_PENDING');const r=await fetcher('https://api.clerk.com/v1/users?'+params,{headers:{Authorization:'Bearer '+config.CLERK_BACKEND_SECRET},redirect:'manual',signal:AbortSignal.timeout(8000)});if(!r.ok)throw new ApiError(503,'ADMIN_AUTH_LOOKUP_UNAVAILABLE');const rows=await r.json() as {id:string;primary_email_address_id:string;email_addresses:{id:string;email_address:string}[]}[];if(!Array.isArray(rows)||rows.some(r=>typeof r.id!=='string'))throw new ApiError(503,'ADMIN_AUTH_LOOKUP_UNAVAILABLE');return rows;
@@ -64,7 +64,7 @@ async function overview(db:D1Database){
  return{metrics,trends,generatedAt:new Date().toISOString(),refreshIntervalSeconds:ADMIN_AGGREGATE_TTL/1000};
  });
 }
-async function list(db:D1Database,resource:string,body:Record<string,unknown>){
+async function list(db:D1Database,resource:string,body:Record<string,unknown>,rowsOnly=false){
  const page=int(body.page,1,100000),pageSize=int(body.pageSize,10,100),filter=body.filters&&typeof body.filters==='object'&&!Array.isArray(body.filters)?body.filters as Record<string,unknown>:{};
  const definitions:Record<string,{table:string;key:string;columns:string;search:string[];date:string;status?:string}>={
   offers:{table:'main__offer_posts',key:'offers',columns:'id,author_name,school_name,major,project_type,result,undergraduate_background,content,is_anonymous,review_status,reports_count,created_at,content_type,title,category,is_official,source_label,comments_count,follows_count,review_note',search:['author_name','school_name','major','title','content','category'],date:'created_at',status:'review_status'},
@@ -86,20 +86,24 @@ async function list(db:D1Database,resource:string,body:Record<string,unknown>){
  const q=str(filter.query);if(q){terms.push('('+d.search.map(c=>`instr(lower(${c}),lower(?))>0`).join(' OR ')+')');values.push(...d.search.map(()=>q));}
  for(const [key,op]of [['dateFrom','>='],['dateTo','<=']]){const v=str(filter[key]);if(v){if(!/^\d{4}-\d{2}-\d{2}$/.test(v))throw new ApiError(400,'INVALID_DATE');terms.push(d.date+op+'?');values.push(resource==='notices'?v:new Date(v+(op==='>='?'T00:00:00+08:00':'T23:59:59.999+08:00')).toISOString());}}
  const where=terms.length?' WHERE '+terms.join(' AND '):'';
+ const sorts:Record<string,string>={publish_desc:'publish_date DESC,id',deadline_asc:'deadline_date,id',updated_desc:'updated_at_ts DESC,id'};
+ const order=resource==='notices'?(sorts[str(body.sort)||'publish_desc']||''):d.date+' DESC,id';if(!order)throw new ApiError(400,'INVALID_SORT');
+ const readRows=async()=> (await db.prepare(`SELECT ${d.columns} FROM ${d.table}${where} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...values,pageSize,(page-1)*pageSize).all<Record<string,unknown>>()).results.map(parse);
+ // Summary cards already use overview(). Calling grouped() here would race
+ // the cache lease and duplicate counts just to render the five newest rows.
+ if(rowsOnly)return {[d.key]:await readRows()};
  let total:number;
  if(resource==='notices'&&!values.length&&(terms.length===0||terms.length===1&&['admin_deleted_at IS NULL','admin_deleted_at IS NOT NULL'].includes(terms[0]))){
   const stats=await adminNoticeStatistics(db),all=Object.values(stats.counts).reduce((sum,n)=>sum+n,0);
   total=terms.length===0?all:terms[0]==='admin_deleted_at IS NULL'?stats.total:all-stats.total;
  }else total=await scalar(db,`SELECT count(*) AS n FROM ${d.table}`+where,values);
- const sorts:Record<string,string>={publish_desc:'publish_date DESC,id',deadline_asc:'deadline_date,id',updated_desc:'updated_at_ts DESC,id'};
- const order=resource==='notices'?(sorts[str(body.sort)||'publish_desc']||''):d.date+' DESC,id';if(!order)throw new ApiError(400,'INVALID_SORT');
- const rows=await db.prepare(`SELECT ${d.columns} FROM ${d.table}${where} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...values,pageSize,(page-1)*pageSize).all<Record<string,unknown>>();
+ const rows=await readRows();
  let metrics:Record<string,number>={};if(d.status)metrics=await grouped(db,d.table,d.status);
  if(resource==='offers'){const types=await grouped(db,d.table,'content_type');metrics={pending:0,approved:0,rejected:0,hidden:0,deleted:0,...metrics,offerPosts:types.offer||0,discussions:types.discussion||0};}
  if(resource==='notices')metrics={pending:0,published:0,rejected:0,hidden:0,deleted:0,...metrics};
  if(resource==='feedback')metrics={pending:0,processing:0,resolved:0,closed:0,...metrics};
  if(resource==='logs'){const r=await db.prepare("SELECT sum(created_at>=?) AS todayOperations,sum(instr(action,'delete')>0) AS deleteOperations,sum(instr(action,'user_status')>0) AS banOperations,sum(result='failed') AS failedOperations FROM main__admin_operation_logs").bind(today()).first<Record<string,number>>();metrics=Object.fromEntries(Object.entries(r||{}).map(([k,v])=>[k,v||0]));}
- return{[d.key]:rows.results.map(parse),total,page,pageSize,metrics};
+ return{[d.key]:rows,total,page,pageSize,metrics};
 }
 async function auditMutation(db:D1Database,admin:Admin,module:string,target:string,before:unknown,after:unknown,change:D1PreparedStatement,note:string,extra:D1PreparedStatement[]=[]){
  const log=db.prepare('INSERT INTO main__admin_operation_logs(admin_email,action,module,target_id,before_data,after_data,remark) VALUES(?,?,?,?,?,?,?)').bind(admin.email,'update_'+module,module,target,JSON.stringify(before||{}),JSON.stringify(after||{}),note);
@@ -126,8 +130,27 @@ export async function adminAction(db:D1Database,admin:Admin,body:Record<string,u
  }
  if(resource==='users'&&action==='list')return listUsers(db,body,config,fetcher);
  if(resource==='overview')return overview(db);
- if(resource==='shell'&&action==='snapshot')return{overview:{metrics:{pendingNotices:await scalar(db,"SELECT count(*) AS n FROM main__notices WHERE admin_status='pending' AND admin_deleted_at IS NULL"),pendingOffers:await scalar(db,"SELECT count(*) AS n FROM main__offer_posts WHERE review_status='pending' AND deleted_at IS NULL"),pendingFeedback:permissions[admin.role].includes('users')?await scalar(db,"SELECT count(*) AS n FROM main__feedback_reports WHERE status='pending'"):0}},analytics:await readAnalytics(db,config)};
- if(resource==='dashboard'&&action==='snapshot')return{overview:await overview(db),analytics:await readAnalytics(db,config),notices:permissions[admin.role].includes('content')?await list(db,'notices',{pageSize:5,filters:{status:'pending'},sort:'updated_desc'}):{notices:[],total:0},offers:permissions[admin.role].includes('content')?await list(db,'offers',{pageSize:20}):{offers:[],total:0},feedback:permissions[admin.role].includes('users')?await list(db,'feedback',{pageSize:5}):{feedback:[],total:0},downloads:await readDownloadMonitor(db,config,{page:1,pageSize:10,windowDays:30})};
+ if(resource==='shell'&&action==='snapshot')return{overview:{metrics:{pendingNotices:await scalar(db,"SELECT count(*) AS n FROM main__notices WHERE admin_status='pending' AND admin_deleted_at IS NULL"),pendingOffers:await scalar(db,"SELECT count(*) AS n FROM main__offer_posts WHERE review_status='pending' AND deleted_at IS NULL"),pendingFeedback:adminCan(admin.role,'users')?await scalar(db,"SELECT count(*) AS n FROM main__feedback_reports WHERE status='pending'"):0}},analytics:await readAnalytics(db,config)};
+ if(resource==='dashboard'&&action==='snapshot'){
+  // One verified request per dashboard refresh, with independent failure states.
+  // Never start a restricted query, even if the result would be hidden in the UI.
+  const content=adminCan(admin.role,'content');
+  const reads={
+   overview:overview(db),
+   analytics:readAnalytics(db,config),
+   notices:content?list(db,'notices',{pageSize:5,filters:{status:'pending'},sort:'updated_desc'},true):null,
+   offers:content?list(db,'offers',{pageSize:20},true):null,
+   feedback:adminCan(admin.role,'users')?list(db,'feedback',{pageSize:5},true):null,
+   downloads:adminCan(admin.role,'payments')?readDownloadSummary(db,config):null
+  };
+  const keys=Object.keys(reads),results=await Promise.allSettled(Object.values(reads));
+  const unavailable=keys.filter((_,index)=>results[index].status==='rejected');
+  if(unavailable.length===keys.filter(key=>reads[key as keyof typeof reads]!==null).length){
+   const first=results.find(result=>result.status==='rejected');
+   if(first?.status==='rejected')throw first.reason;
+  }
+  return {...Object.fromEntries(results.map((result,i)=>[keys[i],result.status==='fulfilled'?result.value:null])),unavailable};
+ }
  if(action==='list'&&['offers','feedback','notices','logs','ai_waitlist','crawlers'].includes(resource))return list(db,resource,body);
  if(resource==='settings'&&action==='list'){const rows=await db.prepare('SELECT key,value,description,updated_by,updated_at FROM main__admin_system_settings ORDER BY key').all<Record<string,unknown>>();return{settings:rows.results.map(parse)};}
  if(!writes)throw new ApiError(503,'MIGRATION_READ_ONLY');

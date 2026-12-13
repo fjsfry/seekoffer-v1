@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { ArrowLeft, Save } from 'lucide-react';
-import { AdminShell } from '@/components/admin-shell';
 import { AdminButton, AdminInput, AdminPanel, AdminSelect } from '@/components/admin-ui';
 import { getAdminErrorMessage, invokeAdminApi } from '@/lib/admin-api';
 
@@ -61,7 +60,7 @@ export default function AdminNewNoticePage() {
   }
 
   return (
-    <AdminShell title="新建通知" description="补录或修正需要发布的申请信息。">
+    <>
       <div className="space-y-6">
         <Link href="/admin/notices" className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600">
           <ArrowLeft className="h-4 w-4" />
@@ -135,7 +134,7 @@ export default function AdminNewNoticePage() {
           </div>
         </AdminPanel>
       </div>
-    </AdminShell>
+    </>
   );
 }
 

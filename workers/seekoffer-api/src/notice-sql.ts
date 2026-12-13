@@ -10,9 +10,7 @@ function integer(p:URLSearchParams,k:string,fallback:number,max:number){const s=
 export function noticeSql(params:URLSearchParams,now=Date.now()){
   const allowed=new Set(['page','pageSize','year','sort','q','school','region','major','category','discipline','range','status','deadline','fresh','date','type','kind']);
   for(const key of params.keys())if(!allowed.has(key)||params.getAll(key).length>1)throw new ApiError(400,'UNKNOWN_OR_DUPLICATE_FILTER');
- // The web directory hydrates the complete public snapshot so filters and
- // college aggregates stay local and responsive. Keep the API default small
- // for normal callers, but allow bounded bulk pages for that first hydrate.
+ // Bulk deadline requests are bounded; the normal directory is paginated.
  const page=integer(params,'page',1,100000),pageSize=integer(params,'pageSize',16,1000);
   const where=[publicVisibility,'n.catalog_projection IS NOT NULL'];const values:unknown[]=[];
   const eq=(key:string,val:string)=>{if(val&&val!=='全部'){where.push(projection(key)+'=?');values.push(val);}};
@@ -41,22 +39,4 @@ export function noticeSql(params:URLSearchParams,now=Date.now()){
   const countKey=[...params.entries()].map(([k,v])=>[k,v.trim()] as [string,string]).filter(([k,v])=>!['page','pageSize','sort','year'].includes(k)&&v!==''&&v!=='全部').map(([k,v])=>[k,['q','school','major'].includes(k)?v.toLowerCase():v]);
   countKey.push(['year',year]);countKey.sort(([a],[b])=>a.localeCompare(b));
   return {page,pageSize,sort,where:where.join(' AND '),values,order:orders[sort],countKey:JSON.stringify(countKey),pageKey:JSON.stringify([countKey,sort,page,pageSize]),cacheMilliseconds:status!=='全部'||quick!=='全部'||fresh==='today'?60000:3600000};
-}
-export async function cachedCount(db:D1Database,query:ReturnType<typeof noticeSql>,now:number){
-  const state=await db.prepare("SELECT value FROM _runtime_state WHERE key='notice_version'").first<{value:string}>();if(!state)throw new ApiError(503,'NOTICE_PROJECTION_PENDING');
-  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(state.value+'|'+query.countKey));const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
-  const cached=await db.prepare('SELECT result_json,expires_at FROM _notice_query_cache WHERE cache_key=? AND data_version=?').bind(key,state.value).first<{result_json:string|null;expires_at:number}>();
-  if(cached?.result_json&&cached.expires_at>now)return {total:JSON.parse(cached.result_json).total as number,cache:'HIT',version:state.value};
-  const lease=await db.prepare(`INSERT INTO _notice_query_cache(cache_key,data_version,expires_at,lock_until,result_json) VALUES(?,?,0,?,NULL)
-    ON CONFLICT(cache_key) DO UPDATE SET lock_until=excluded.lock_until,data_version=excluded.data_version
-    WHERE _notice_query_cache.lock_until<=? RETURNING cache_key`).bind(key,state.value,now+15000,now).first();
-  if(!lease)throw new ApiError(503,'COUNT_REFRESH_IN_PROGRESS');
-  try{
-    const row=await db.prepare('SELECT count(*) AS total FROM main__notices n WHERE '+query.where).bind(...query.values).first<{total:number}>();const total=row?.total||0;
-    await db.prepare('UPDATE _notice_query_cache SET result_json=?,expires_at=?,lock_until=0 WHERE cache_key=?').bind(JSON.stringify({total}),now+query.cacheMilliseconds,key).run();
-    return {total,cache:'MISS',version:state.value};
-  }catch(error){
-    // Leave the finite lease in place: a source failure must not trigger a retry from every request.
-    throw error;
-  }
 }

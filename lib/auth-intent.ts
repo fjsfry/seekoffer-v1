@@ -26,8 +26,16 @@ export type AuthIntent =
 const AUTH_INTENT_EVENT = 'seekoffer-open-auth-modal';
 const AUTH_INTENT_STORAGE_KEY = 'seekoffer-auth-intent';
 
-function canUseBrowserStorage() {
-  return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+const INTENT_TTL = 15 * 60_000;
+let volatileIntent: string | null = null;
+
+function localReturn(value: unknown) {
+  if (typeof value !== 'string' || !value.startsWith('/') || /^\/[/\\]/.test(value) || /[\r\n\t]/.test(value)) return '';
+  try {
+    const url = new URL(value, 'https://seekoffer.invalid');
+    if (url.origin !== 'https://seekoffer.invalid' || url.pathname.startsWith('/admin')) return '';
+    return url.pathname + url.search + url.hash;
+  } catch { return ''; }
 }
 
 function normalizeRequiredAuth(requiredAuth?: unknown): AuthRequirement {
@@ -63,39 +71,32 @@ export function watchAuthModal(callback: (intent: AuthIntent | null) => void) {
 }
 
 export function writeAuthIntent(intent: AuthIntent | null) {
-  if (!canUseBrowserStorage()) {
-    return;
-  }
-
-  if (!intent) {
-    window.localStorage.removeItem(AUTH_INTENT_STORAGE_KEY);
-    return;
-  }
-
-  window.localStorage.setItem(AUTH_INTENT_STORAGE_KEY, JSON.stringify(intent));
+  if (typeof window === 'undefined') return;
+  const payload = intent ? JSON.stringify({ ...intent, expiresAt: Date.now() + INTENT_TTL }) : null;
+  volatileIntent = payload;
+  try {
+    if (payload) window.sessionStorage.setItem(AUTH_INTENT_STORAGE_KEY, payload);
+    else window.sessionStorage.removeItem(AUTH_INTENT_STORAGE_KEY);
+    volatileIntent = null;
+  } catch { /* The current tab can still finish an in-memory login. */ }
 }
 
 export function readAuthIntent() {
-  if (!canUseBrowserStorage()) {
-    return null;
-  }
-
+  if (typeof window === 'undefined') return null;
+  let raw = volatileIntent;
+  try { raw ??= window.sessionStorage.getItem(AUTH_INTENT_STORAGE_KEY); } catch { /* No persistent tab state. */ }
+  if (!raw) return null;
   try {
-    const raw = window.localStorage.getItem(AUTH_INTENT_STORAGE_KEY);
-    if (!raw) {
+    const parsed = JSON.parse(raw) as Partial<AuthIntent> & { expiresAt?: number };
+    if (!parsed || !parsed.expiresAt || !Number.isFinite(parsed.expiresAt) || parsed.expiresAt <= Date.now()) {
+      clearAuthIntent();
       return null;
     }
-
-    const parsed = JSON.parse(raw) as Partial<AuthIntent> | null;
-    if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') {
-      return null;
-    }
-
     if (parsed.type === 'add-project' && typeof parsed.projectId === 'string') {
       return {
         type: 'add-project',
         projectId: parsed.projectId,
-        returnTo: typeof parsed.returnTo === 'string' ? parsed.returnTo : '',
+        returnTo: localReturn(parsed.returnTo),
         reason: typeof parsed.reason === 'string' ? parsed.reason : '',
         requiredAuth: normalizeRequiredAuth(parsed.requiredAuth)
       } satisfies AuthIntent;
@@ -104,7 +105,7 @@ export function readAuthIntent() {
     if (parsed.type === 'open-workspace') {
       return {
         type: 'open-workspace',
-        returnTo: typeof parsed.returnTo === 'string' ? parsed.returnTo : '',
+        returnTo: localReturn(parsed.returnTo),
         reason: typeof parsed.reason === 'string' ? parsed.reason : '',
         requiredAuth: normalizeRequiredAuth(parsed.requiredAuth)
       } satisfies AuthIntent;
@@ -113,7 +114,7 @@ export function readAuthIntent() {
     if (parsed.type === 'publish-offer') {
       return {
         type: 'publish-offer',
-        returnTo: typeof parsed.returnTo === 'string' ? parsed.returnTo : '',
+        returnTo: localReturn(parsed.returnTo),
         reason: typeof parsed.reason === 'string' ? parsed.reason : '',
         requiredAuth: 'member'
       } satisfies AuthIntent;

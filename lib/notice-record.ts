@@ -5,7 +5,7 @@ import type {
   ProjectType,
   PublicNoticeProject,
   PublicProjectStatus
-} from './mock-data';
+} from './application-model';
 
 export const NOTICE_TARGET_YEAR = 2026;
 

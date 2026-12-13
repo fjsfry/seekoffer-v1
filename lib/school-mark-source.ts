@@ -1,5 +1,5 @@
 import { collegeDirectory } from './college-directory';
-import type { PublicNoticeProject } from './mock-data';
+import type { PublicNoticeProject } from './application-model';
 import { siteMarkManifest } from './site-mark-manifest';
 import { urongdaSchoolLogoMap } from './urongda-school-logo-map';
 

@@ -121,7 +121,7 @@ async function readPaymentOrders(db: D1Database, options: PaymentMonitorOptions 
     values.push(...Array.from({length:6},()=>normalized.query));
   }
   const where = terms.length ? ` WHERE ${terms.join(' AND ')}` : '';
-  const countRow = await db.prepare(`SELECT count(*) AS total FROM commerce__orders o ${latestPaymentJoin}${where}`).bind(...values).first<{total:number}>();
+  const countRow = await db.prepare(`SELECT count(*) AS total FROM commerce__orders o ${normalized.query ? latestPaymentJoin : ''}${where}`).bind(...values).first<{total:number}>();
   const total = Number(countRow?.total || 0);
   const rows = await db.prepare(`SELECT
       o.id,o.order_no,o.title_snapshot,o.amount_cents,o.currency,o.contact_type,o.contact_value,o.user_id,
@@ -165,13 +165,15 @@ export async function readPaymentMonitorOrder(db: D1Database, id: string) {
 
 export async function readPaymentMonitor(db: D1Database, config: MonitorConfig = {}, options: PaymentMonitorOptions = {}) {
   const normalized = normalizeOptions(options);
-  const cacheName = `payment-monitor:${normalized.page}:${normalized.pageSize}:${encodeURIComponent(normalized.query)}:${normalized.orderStatus}:${normalized.windowDays}`;
-  return cachedAdminRead(db,cacheName,60_000,async()=>{
+  // Only the bounded aggregate is cacheable. Search strings and order rows
+  // must not become long-lived keys or values in the shared cache table.
+  const configured = Boolean(config.JIANPAY_CLIENT_NO && config.JIANPAY_MERCHANT_KEY);
+  const summary = await cachedAdminRead(db, 'payment-summary-v2:' + configured, 60_000, async () => {
     const window = isoWindow();
     const stalePendingBefore = new Date(Date.now() - 15 * 60 * 1000).toISOString();
     const staleCreatingBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     const staleUnknownBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-    const [orders, payments, events, orderList] = await Promise.all([
+    const [orders, payments, events] = await Promise.all([
       db.prepare(`SELECT
         count(*) AS total,
         sum(CASE WHEN status='fulfilled' THEN 1 ELSE 0 END) AS fulfilled,
@@ -207,19 +209,17 @@ export async function readPaymentMonitor(db: D1Database, config: MonitorConfig =
         max(CASE WHEN event_type='payment_succeeded' THEN created_at ELSE NULL END) AS last_success_at,
         max(CASE WHEN event_type LIKE 'payment_needs_review%' THEN created_at ELSE NULL END) AS last_review_at
         FROM commerce__payment_events WHERE created_at>=? AND created_at<=?`).bind(window.from,window.to).first<CountRow>(),
-      readPaymentOrders(db,normalized)
     ]);
 
     const result = {
       checkedAt: new Date().toISOString(),
       window,
-      provider: {name:'jianpay',configured:Boolean(config.JIANPAY_CLIENT_NO && config.JIANPAY_MERCHANT_KEY),callbackPath:'/v1/payments/jianpay/notify'},
+      provider: {name:'jianpay',configured,callbackPath:'/v1/payments/jianpay/notify'},
       orders: {total:count(orders,'total'),pending:count(orders,'pending'),stalePending:count(orders,'stale_pending'),fulfilled:count(orders,'fulfilled'),expired:count(orders,'expired'),refunded:count(orders,'refunded'),lastCreatedAt:timestamp(orders,'last_created_at')},
       payments: {total:count(payments,'total'),creating:count(payments,'creating'),staleCreating:count(payments,'stale_creating'),createUnknown:count(payments,'create_unknown'),staleCreateUnknown:count(payments,'stale_create_unknown'),pending:count(payments,'pending'),stalePending:count(payments,'stale_pending'),succeeded:count(payments,'succeeded'),failed:count(payments,'failed'),closed:count(payments,'closed'),needsReview:count(payments,'needs_review'),terminalOther:count(payments,'terminal_other'),succeededAmountCents:count(payments,'succeeded_amount_cents'),lastUpdatedAt:timestamp(payments,'last_updated_at')},
       callbacks: {total:count(events,'callback_total'),successful:count(events,'callback_success'),stateChanged:count(events,'callback_state_changed'),needsReview:count(events,'callback_review'),lastAt:timestamp(events,'last_callback_at'),lastSuccessAt:timestamp(events,'last_success_at'),lastReviewAt:timestamp(events,'last_review_at')},
       thresholds: {stalePendingMinutes:15,staleCreatingMinutes:5,staleCreateUnknownMinutes:10},
       alerts: [] as Array<{code:string;severity:'info'|'warning'|'critical';message:string}>,
-      orderList
     };
     if (!result.provider.configured) result.alerts.push({code:'provider_not_configured',severity:'critical',message:'支付渠道配置不完整'});
     if (result.payments.needsReview>0) result.alerts.push({code:'payments_need_review',severity:'critical',message:`${result.payments.needsReview} 笔支付需要人工复核`});
@@ -230,4 +230,6 @@ export async function readPaymentMonitor(db: D1Database, config: MonitorConfig =
     if (!result.alerts.length) result.alerts.push({code:'payment_healthy',severity:'info',message:'近 24 小时未发现支付异常'});
     return result;
   });
+  const orderList = await readPaymentOrders(db, normalized);
+  return { ...summary, orderList };
 }

@@ -17,7 +17,7 @@ import {
 import { PageSectionTitle } from '@/components/page-section-title';
 import { SiteShell } from '@/components/site-shell';
 import { QQ_GROUP_NUMBER, QQ_GROUP_URL } from '@/lib/contact';
-import { applicationColumnPresets, statusDefinitions } from '@/lib/mock-data';
+import { applicationColumnPresets, statusDefinitions } from '@/lib/application-model';
 
 export const metadata: Metadata = {
   title: '使用指南 - Seekoffer',

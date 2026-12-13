@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const { getClerk } = vi.hoisted(() => ({ getClerk: vi.fn() }));
-vi.mock('../lib/clerk-browser', () => ({ getClerk, clerkErrorMessage: (_error: unknown, fallback: string) => fallback }));
+vi.mock('../lib/clerk-browser', async importOriginal => ({
+  ...await importOriginal<typeof import('../lib/clerk-browser')>(), getClerk
+}));
 import { sendEmailLoginCode, signInWithPasswordAccount } from '../lib/user-session';
 
 beforeEach(() => { getClerk.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
@@ -29,4 +31,15 @@ it('does not send an invalid request when email-code login is not supported', as
 it('reports a token network failure as a connection problem, not an invalid verification code', async () => {
   getClerk.mockRejectedValue(new Error('Network error fetching session token'));
   await expect(signInWithPasswordAccount({ identifier: 'user@example.test', password: 'synthetic' })).rejects.toThrow('登录服务暂时不可用');
+});
+
+it.each([
+  [new Error('Your account is locked. You will be able to try again in 38 minutes.'), '38 分钟'],
+  [{ errors: [{ code: 'user_locked', meta: { lockout_expires_in_seconds: 61 } }] }, '2 分钟'],
+  [{ errors: [{ code: 'user_locked' }] }, '账号已锁定'],
+  [new Error('too many verification code requests'), '频繁']
+])('distinguishes lockouts and throttling from wrong credentials', async (error, message) => {
+  getClerk.mockRejectedValue(error);
+  await expect(sendEmailLoginCode('user@example.test')).rejects.toThrow(String(message));
+  await expect(signInWithPasswordAccount({ identifier: 'user@example.test', password: 'synthetic' })).rejects.toThrow(String(message));
 });

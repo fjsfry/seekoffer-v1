@@ -1,3 +1,4 @@
+import {boundedBody,only} from './request-contract.ts';
 import { ApiError, resolveOwner, verifyIdentity, type AuthConfig } from './auth.ts';
 export interface Env extends AuthConfig { CORE:D1Database;MODE:string;LEGACY_PROJECT_REF:string;ALLOWED_ORIGINS:string;PREVIEW_ACCESS_TOKEN?:string; }
 const publicColumns=['id','schoolName','departmentName','projectName','projectType','discipline','publishDate','deadlineDate','deadlineLevel','tags','status','year','sourceSite','sourceLink','applyLink','collectedAt','updatedAt','isVerified'];
@@ -7,14 +8,6 @@ const headers={'Cache-Control':'no-store','Content-Type':'application/json;chars
 function projectPublic(value:string,detail=false){const row=JSON.parse(value);return Object.fromEntries((detail?detailColumns:publicColumns).filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));}
 function text(params:URLSearchParams,key:string,max=80){const value=params.get(key)||'';if([...value].length>max||/[\u0000-\u001f]/.test(value))throw new ApiError(400,'INVALID_FILTER');return value;}
 function integer(params:URLSearchParams,key:string,fallback:number,max:number){const value=params.get(key);if(value===null)return fallback;const n=Number(value);if(!Number.isSafeInteger(n)||n<1||n>max)throw new ApiError(400,'INVALID_PAGE');return n;}
-export async function boundedBody(request:Request,max=64*1024):Promise<Record<string,unknown>>{
-  if(Number(request.headers.get('content-length')||0)>max)throw new ApiError(413,'PAYLOAD_TOO_LARGE');
-  const reader=request.body?.getReader();if(!reader)throw new ApiError(400,'BODY_REQUIRED');let bytes=0;const chunks:Uint8Array[]=[];
-  for(;;){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>max){await reader.cancel();throw new ApiError(413,'PAYLOAD_TOO_LARGE');}chunks.push(value);}
-  const data=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length;}
-  try{const parsed=JSON.parse(new TextDecoder().decode(data));if(!parsed||Array.isArray(parsed)||typeof parsed!=='object')throw new Error();return parsed;}catch{throw new ApiError(400,'INVALID_JSON');}
-}
-function only(body:Record<string,unknown>,keys:string[]){if(Object.keys(body).some(k=>!keys.includes(k)))throw new ApiError(400,'UNSUPPORTED_FIELD');}
 function id(value:unknown){if(typeof value!=='string'||!value||value.length>180||/[\u0000-\u001f]/.test(value))throw new ApiError(400,'INVALID_ID');return value;}
 
 const worker = {

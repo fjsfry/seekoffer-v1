@@ -3,7 +3,39 @@ import {Script} from 'node:vm';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {DatabaseSync} from 'node:sqlite';import {build} from 'esbuild';
 const root=new URL('../../../',import.meta.url);
 await build({entryPoints:[fileURLToPath(new URL('snapshot-entry.ts',import.meta.url))],bundle:true,platform:'node',format:'esm',outfile:fileURLToPath(new URL('artifacts/d1-migration/snapshot-runtime-tests.mjs',root)),tsconfig:fileURLToPath(new URL('tsconfig.json',root)),logLevel:'silent'});
-const {createSnapshotWorker,createNoticeProjection,noticeSql,filterAndSortNotices,mapNoticeRowToProject,filterMainNoticeProjects,createAcceptanceWorker,ApiError,createD1BackendClient,createApplicationWorkspace,bootstrapIdentity,createClerkAuthFlow,readOrInitializeProfile,adminAction,requireSnapshotAdmin}=await import(new URL('artifacts/d1-migration/snapshot-runtime-tests.mjs',root));
+const {createSnapshotWorker,createNoticeProjection,noticeSql,filterAndSortNotices,mapNoticeRowToProject,filterMainNoticeProjects,createAcceptanceWorker,ApiError,bootstrapIdentity,adminAction,requireSnapshotAdmin}=await import(new URL('artifacts/d1-migration/snapshot-runtime-tests.mjs',root));
+await build({entryPoints:[fileURLToPath(new URL('snapshot-client-entry.ts',import.meta.url))],bundle:true,platform:'node',format:'esm',outfile:fileURLToPath(new URL('artifacts/d1-migration/snapshot-client-tests.mjs',root)),tsconfig:fileURLToPath(new URL('tsconfig.json',root)),define:{'process.env.NEXT_PUBLIC_D1_API_URL':JSON.stringify('http://127.0.0.1')},logLevel:'silent'});
+
+async function withCurrentClient(worker,env,sdk,run){
+ const priorWindow=globalThis.window,priorFetch=globalThis.fetch,state=new Map(),events=new EventTarget();
+ const storage={getItem:key=>state.get(key)||null,setItem:(key,value)=>state.set(key,String(value)),removeItem:key=>state.delete(key)};
+ const paths=[];
+ globalThis.window={localStorage:storage,Clerk:sdk,location:{hostname:'127.0.0.1'},dispatchEvent:event=>events.dispatchEvent(event),addEventListener:(...args)=>events.addEventListener(...args),removeEventListener:(...args)=>events.removeEventListener(...args)};
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(input instanceof Request?input.url:input);
+  assert.equal(url.origin,'http://127.0.0.1','Current-client integration tests must never contact a live service');
+  paths.push(url.pathname+':'+(init?.method||'GET'));
+  return worker.fetch(new Request(input,init),env);
+ };
+ try{
+  const client=await import(new URL('artifacts/d1-migration/snapshot-client-tests.mjs?case='+crypto.randomUUID(),root));
+  return await run(client,{storage,state,paths});
+ }finally{
+  // Let pending local background sync see a signed-out context and cancel.
+  storage.removeItem('seekoffer-user-session');
+  await new Promise(resolve=>setTimeout(resolve,5));
+  if(priorWindow===undefined)delete globalThis.window;else globalThis.window=priorWindow;
+  globalThis.fetch=priorFetch;
+ }
+}
+function clerkFixture(subject,token='a'){
+ const sdk={session:null,user:null,load:async()=>{},client:{signIn:{create:async()=>({status:'complete',createdSessionId:'sess_'+subject})}},signOut:async()=>{sdk.session=null;sdk.user=null;},setActive:async({session})=>{sdk.user={id:subject,primaryEmailAddressId:'email_test',emailAddresses:[{id:'email_test',emailAddress:'synthetic@example.invalid'}]};sdk.session={id:session,getToken:async()=>token,user:sdk.user};}};
+ return sdk;
+}
+function changeLocalApplications(storage,change){
+ const key='seekoffer-my-application-table:'+ownerA,payload=JSON.parse(storage.getItem(key));
+ payload.items=change(payload.items);payload.updatedAt=new Date().toISOString();storage.setItem(key,JSON.stringify(payload));
+}
 const base=fs.readFileSync(new URL('migrations/d1/snapshot/0001_business.sql',root),'utf8'),runtime=fs.readFileSync(new URL('migrations/d1/snapshot/0002_preview_runtime.sql',root),'utf8');
 const ownerA='00000000-0000-4000-8000-000000000001',ownerB='00000000-0000-4000-8000-000000000002';
 const superAdmin={email:'admin@example.invalid',name:'Synthetic admin',role:'super_admin',status:'active',ownerId:ownerA};
@@ -79,21 +111,27 @@ test('a failed profile insert rolls back all new identity records',async()=>{
  await assert.rejects(()=>bootstrapIdentity(env.CORE,bootstrapIdentityFixture,bootstrapConfig,async()=>Response.json(bootstrapUser)));
  assert.equal(db.prepare('SELECT count(*) AS n FROM main__auth_subjects').get().n,2);assert.equal(db.prepare('SELECT count(*) AS n FROM _identity_links').get().n,2);db.close();
 });
-test('restored login flow completes against the actual candidate schema only after identity bootstrap and profile read',async()=>{
- const {db,env}=setup();Object.assign(env,bootstrapConfig);const paths=[];
+test('current website login completes against the actual schema only after identity bootstrap and profile read',async()=>{
+ const {db,env}=setup();Object.assign(env,bootstrapConfig);
  const worker=createSnapshotWorker(async token=>{assert.equal(token,'synthetic-token');return bootstrapIdentityFixture;},async()=>Response.json(bootstrapUser));
- const client=createD1BackendClient('http://127.0.0.1',async()=>'synthetic-token',async(input,init)=>{paths.push(new URL(input).pathname+':'+(init?.method||'GET'));return worker.fetch(new Request(input,init),env);});
- const sdk={session:null,user:null,client:{signIn:{create:async()=>({status:'complete',createdSessionId:'sess_synthetic'})}},setActive:async({session})=>{sdk.session={id:session};sdk.user={id:bootstrapIdentityFixture.subject,primaryEmailAddress:{emailAddress:'synthetic@example.invalid'}};}};
- const flow=createClerkAuthFlow(async()=>sdk,async()=>{assert.equal(sdk.session.id,'sess_synthetic');const profile=await readOrInitializeProfile(client,'synthetic-token');return{loggedIn:true,userId:profile.id,email:'synthetic@example.invalid',profile};});
- const result=await flow.password('synthetic@example.invalid','synthetic-password');assert.equal(result.status,'signed_in');assert.notEqual(result.session.userId,ownerA);assert.notEqual(result.session.userId,ownerB);assert.equal(db.prepare('SELECT count(*) AS n FROM main__profiles WHERE id=?').get(result.session.userId).n,1);
- assert.deepEqual(paths,['/v1/me/profile:GET','/v1/me/bootstrap:POST','/v1/me/profile:GET']);assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(result.session.userId).n,0);db.close();
+ try{await withCurrentClient(worker,env,clerkFixture(bootstrapIdentityFixture.subject,'synthetic-token'),async(client,{paths})=>{
+  const result=await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+  assert.equal(result.loggedIn,true);assert.notEqual(result.userId,ownerA);assert.notEqual(result.userId,ownerB);
+  assert.equal(client.getUserSession().userId,result.userId);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__profiles WHERE id=?').get(result.userId).n,1);
+  assert.deepEqual(paths,['/v1/me/profile:GET','/v1/me/bootstrap:POST','/v1/me/profile:GET']);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(result.userId).n,0);
+ });}finally{db.close();}
 });
-function adapt(db,queries){return {prepare(sql){let args=[];const execute=()=>{queries.push(sql);return {success:true,results:db.prepare(sql).all(...args)};};const q={bind(...values){args=values;return q;},execute,async first(){queries.push(sql);return db.prepare(sql).get(...args)||null;},async all(){return execute();},async run(){queries.push(sql);const r=db.prepare(sql).run(...args);return {success:true,meta:{changes:r.changes}};}};return q;},async batch(statements){db.exec('BEGIN');try{const results=statements.map(s=>s.execute());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}}};}
+function adapt(db,queries){return {prepare(sql){let args=[];const execute=()=>{queries.push(sql);return {success:true,results:db.prepare(sql).all(...args)};};const q={bind(...values){args=values;return q;},execute,async first(column){queries.push(sql);const row=db.prepare(sql).get(...args)||null;return column?(row?.[column]??null):row;},async all(){return execute();},async run(){queries.push(sql);const r=db.prepare(sql).run(...args);return {success:true,meta:{changes:r.changes}};}};return q;},async batch(statements){db.exec('BEGIN');try{const results=statements.map(s=>s.execute());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}}};}
 function sample(i){return {id:'notice-'+String(i).padStart(3,'0'),school_name:i%2?'北京大学':'清华大学',department_name:i%3?'计算机学院':'经济管理学院',project_name:i%4?'2026年预推免招生申请通知':'2026年研究生招生宣讲会',project_type:i%5?'预推免':'夏令营',discipline:i%3?'计算机科学':'金融学',publish_date:'2026-09-'+String(i%9+1).padStart(2,'0'),deadline_date:i%6?'2026-09-'+String(i%10+8).padStart(2,'0'):'',status:i%7?'报名中':'未开始',tags:JSON.stringify(['北京','985']),source_link:'https://example.edu.cn/notice/'+i,year:2026,is_private:0,admin_status:'published',created_by:ownerA,admin_review_note:'PRIVATE_ADMIN_NOTE'};}
 function setup(){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON;'+base);
  for(const id of [ownerA,ownerB]){db.prepare('INSERT INTO main__auth_subjects(id,email_confirmed_at) VALUES(?,?)').run(id,'2026-09-01');db.prepare('INSERT INTO main__profiles(id,nickname) VALUES(?,?)').run(id,id===ownerA?'Alice':'Bob');}
- db.exec(runtime);db.prepare('INSERT INTO _runtime_state VALUES (?,?)').run('notice_version','fixture-v1');
+ db.exec(runtime);
+ // Current Worker routes rely on later production schema additions too.
+ for(const name of fs.readdirSync(new URL('migrations/d1/snapshot/',root)).filter(name=>/^\d+.*\.sql$/.test(name)&&name>'0002_preview_runtime.sql'&&name!=='0004_optional_recovery_application_quota.sql').sort())db.exec(fs.readFileSync(new URL('migrations/d1/snapshot/'+name,root),'utf8'));
+ db.prepare('INSERT INTO _runtime_state VALUES (?,?)').run('notice_version','fixture-v1');
  for(const [subject,id]of [['a',ownerA],['b',ownerB]])db.prepare('INSERT INTO _identity_links VALUES(?,?,?,?)').run('https://clerk.example.invalid',subject,'mnotoltpythkayguhnrk',id);
  const rows=Array.from({length:48},(_,i)=>sample(i));rows.sort((a,b)=>b.publish_date.localeCompare(a.publish_date)||a.id.localeCompare(b.id));
  for(const [rank,row]of rows.entries()){
@@ -123,7 +161,7 @@ test('16-item list uses a persistent count cache, returns no internal fields, hi
 });
 test('public metadata uses one bounded shared snapshot across filters and ingest versions',async()=>{
   const {db,request,queries}=setup();
-  const fullScans=()=>queries.filter(q=>q.startsWith("SELECT catalog_projection FROM main__notices n WHERE n.is_private=0")&&!q.includes(' ORDER BY ')).length;
+  const fullScans=()=>queries.filter(q=>q.startsWith("SELECT /* notice-dimensions-v1 */")&&!q.includes(' ORDER BY ')).length;
   const countScans=()=>queries.filter(q=>q.startsWith('SELECT count(*) AS total FROM main__notices')).length;
   assert.equal((await request('/v1/notices?page=1')).status,200);assert.equal(fullScans(),1);const initialCountScans=countScans();
   assert.equal((await request('/v1/notices?page=1&category=工学')).status,200);assert.equal(fullScans(),1);
@@ -136,7 +174,7 @@ test('both detail routes query only their ID, not the complete notice catalog',a
  const {db,request,queries}=setup();assert.equal((await request('/v1/notices/notice-001')).status,200);assert.equal((await request('/v1/notices/detail?id=notice-001')).status,200);assert.ok(queries.every(q=>q.includes('WHERE n.id=?')));db.close();
 });
 test('unknown filters, overlarge pages, anonymous identity and preview access fail closed',async()=>{
- const {db,request,worker,env}=setup();assert.equal((await request('/v1/notices?pageSize=41')).status,400);assert.equal((await request('/v1/notices?sort=random')).status,400);assert.equal((await request('/v1/notices?refresh=all')).status,400);
+ const {db,request,worker,env}=setup();assert.equal((await request('/v1/notices?pageSize=1001')).status,400);assert.equal((await request('/v1/notices?sort=random')).status,400);assert.equal((await request('/v1/notices?refresh=all')).status,400);
  assert.equal((await worker.fetch(new Request('http://127.0.0.1/v1/me/profile'),env)).status,401);env.MODE='preview';assert.equal((await request('/health')).status,503);env.PREVIEW_ACCESS_TOKEN='synthetic-preview-guard-1234567890';assert.equal((await request('/health')).status,401);db.close();
 });
 test('private profile revisions cannot overwrite another owner or silently accept stale data',async()=>{
@@ -145,9 +183,9 @@ test('private profile revisions cannot overwrite another owner or silently accep
  assert.equal((await request('/v1/me/profile','PUT',{expectedRevision:1,patch:{nickname:'stale'}})).status,409);
  assert.equal(db.prepare('SELECT nickname FROM main__profiles WHERE id=?').get(ownerB).nickname,'Bob');db.close();
 });
-test('source free quota remains atomic under concurrent new applications; retries preserve the UUID',async()=>{
+test('notification joining is unlimited for every account and retries preserve the UUID',async()=>{
  const {db,request}=setup();const results=await Promise.all(Array.from({length:10},(_,i)=>request('/v1/me/applications','POST',{projectId:'notice-'+String(i).padStart(3,'0')})));
- assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(ownerA).n,5);assert.equal(results.filter(r=>r.status===403).length,5);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(ownerA).n,10);assert.equal(results.filter(r=>r.status===403).length,0);
  const old=db.prepare('SELECT id,project_id FROM main__applications WHERE user_id=? LIMIT 1').get(ownerA);const retry=await(await request('/v1/me/applications','POST',{projectId:old.project_id})).json();assert.equal(retry.id,old.id);
  assert.equal((await request('/v1/me/applications/'+old.id,'PUT',{expectedRevision:1,patch:{my_notes:'intrusion'}},'b')).status,409);
  db.prepare('DELETE FROM main__notices WHERE id=?').run(old.project_id);const rows=await(await request('/v1/me/applications')).json();assert.ok(rows.items.some(r=>r.id===old.id));db.close();
@@ -207,13 +245,13 @@ test('manual project and application are atomic, replay-safe, owner-isolated and
  const other=await(await request('/v1/me/manual-projects','POST',body,'b')).json();assert.notEqual(other.projectId,first.projectId);
  db.prepare('DELETE FROM main__applications WHERE id=?').run(first.application.id);assert.equal((await request('/v1/me/manual-projects','POST',body)).status,409);db.close();
 });
-test('manual quota failure rolls back the notice; unsafe links and invalid dates never write',async()=>{
+test('manual notification joining stays unlimited; unsafe links and invalid dates never write',async()=>{
  const {db,request,env}=setup();
  for(let i=0;i<5;i++)await request('/v1/me/applications','POST',{projectId:'notice-'+String(i).padStart(3,'0')});
  const before=db.prepare('SELECT count(*) AS n FROM main__notices').get().n,body={requestId:crypto.randomUUID(),project:manualInput};
- assert.equal((await request('/v1/me/manual-projects','POST',body)).status,403);assert.equal(db.prepare('SELECT count(*) AS n FROM main__notices').get().n,before);
+ assert.equal((await request('/v1/me/manual-projects','POST',body)).status,201);assert.equal(db.prepare('SELECT count(*) AS n FROM main__notices').get().n,before+1);
  for(const patch of [{applyLink:'javascript:alert(1)'},{deadlineDate:'2026-02-30'},{created_by:ownerB}])assert.equal((await request('/v1/me/manual-projects','POST',{...body,project:{...manualInput,...patch}})).status,400);
- env.BUSINESS_WRITES_ENABLED='false';assert.equal((await request('/v1/me/manual-projects','POST',body)).status,503);assert.equal(db.prepare('SELECT count(*) AS n FROM main__notices').get().n,before);db.close();
+ env.BUSINESS_WRITES_ENABLED='false';assert.equal((await request('/v1/me/manual-projects','POST',body)).status,503);assert.equal(db.prepare('SELECT count(*) AS n FROM main__notices').get().n,before+1);db.close();
 });
 test('signed preview browser can read only its private scope without receiving the preview secret',async()=>{
  const {db,worker,env}=setup();Object.assign(env,{MODE:'preview',BUSINESS_WRITES_ENABLED:'false',ALLOWED_ORIGINS:'https://migration.seekoffer.com.cn',PREVIEW_ACCESS_TOKEN:'synthetic-server-only-preview-secret'});
@@ -224,27 +262,42 @@ test('signed preview browser can read only its private scope without receiving t
 });
 
 
-test('application client and persistent journal exercise actual candidate SQL without legacy upstream',async()=>{
- const {db,worker,env}=setup(),state=new Map();
- const storage={getItem:key=>state.get(key)||null,setItem:(key,value)=>state.set(key,value)};
- const fetcher=(input,init)=>worker.fetch(new Request(input,init),env);
- const client=Object.assign(createD1BackendClient('http://127.0.0.1',async()=>'a',fetcher),{sessionScope:'a'});
- const workspace=createApplicationWorkspace(ownerA,storage,async()=>client,()=>true);
- assert.deepEqual(await workspace.read(),[]);
- const added=await workspace.add('notice-001');assert.equal(added.project_id,'notice-001');assert.equal(added.sync_revision,1);
- await workspace.update(added.id,{my_notes:'original UUID test note',cv_ready:true});
- assert.equal(db.prepare('SELECT user_id,my_notes FROM main__applications WHERE id=?').get(added.id).user_id,ownerA);
- assert.equal((await workspace.read())[0].my_notes,'original UUID test note');
- const detail=await client.applicationNotices(['notice-001']);assert.equal(detail.items.length,1);assert.equal('admin_review_note' in detail.items[0],false);
- env.BUSINESS_WRITES_ENABLED='false';await assert.rejects(workspace.update(added.id,{my_notes:'offline draft'}),error=>error.status===503);
- assert.equal(workspace.cached()[0].my_notes,'offline draft');assert.equal(db.prepare('SELECT my_notes FROM main__applications WHERE id=?').get(added.id).my_notes,'original UUID test note');
- env.BUSINESS_WRITES_ENABLED='true';await workspace.update(added.id,{my_notes:'offline draft'});assert.deepEqual(workspace.pending().updates,[]);
- const manual=await workspace.manual({schoolName:'Synthetic School',departmentName:'Test',projectName:'Private application',projectType:'夏令营',discipline:'Engineering',deadlineDate:''});
- assert.equal(manual.project.id,manual.projectId);assert.equal(manual.project.deadlineDate,'');
- const otherClient=createD1BackendClient('http://127.0.0.1',async()=>'b',fetcher);
- assert.deepEqual(await otherClient.applications(),[]);assert.deepEqual((await otherClient.applicationNotices([manual.projectId])).items,[]);
- assert.equal(await workspace.remove(added.id),true);assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE id=?').get(added.id).n,0);
- db.close();
+test('current application workspace uses owner-scoped storage and actual SQL, and rejects unsaved edits',async()=>{
+ const {db,worker,env,request}=setup(),sdk=clerkFixture('a');
+ try{await withCurrentClient(worker,env,sdk,async client=>{
+  await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+  assert.deepEqual(await client.fetchUserProjects(),[]);
+  const added=await client.addProjectToApplicationTable('notice-001');assert.equal(added.projectId,'notice-001');
+  const remote=()=>db.prepare('SELECT id,user_id,my_notes,sync_revision FROM main__applications WHERE project_id=?').get('notice-001');
+  assert.equal(remote().user_id,ownerA);assert.ok(remote().sync_revision>=1);
+  await client.updateUserProject(added.userProjectId,{myNotes:'original UUID test note',cvReady:true});
+  assert.equal(remote().my_notes,'original UUID test note');
+  assert.equal((await client.fetchUserProjects())[0].myNotes,'original UUID test note');
+  const detail=await client.cloudflareRequest('/v1/me/notices/by-ids',{method:'POST',body:JSON.stringify({ids:['notice-001']})},true);
+  assert.equal(detail.items.length,1);assert.equal('admin_review_note' in detail.items[0],false);
+  env.BUSINESS_WRITES_ENABLED='false';await assert.rejects(client.updateUserProject(added.userProjectId,{myNotes:'unsaved edit'}),error=>error.status===503);
+  // The current UI reports a failed edit and restores its previous local value.
+  assert.equal(client.readLocalApplicationRows(ownerA)[0].item.myNotes,'original UUID test note');assert.equal(remote().my_notes,'original UUID test note');
+  env.BUSINESS_WRITES_ENABLED='true';await client.updateUserProject(added.userProjectId,{myNotes:'retried edit'});assert.equal(remote().my_notes,'retried edit');
+  const manual=await client.createManualApplicationEntry({schoolName:'Synthetic School',departmentName:'Test',projectName:'Private application',projectType:'夏令营',discipline:'Engineering',deadlineDate:''},ownerA);
+  assert.equal(manual.project.id,manual.item.projectId);assert.equal(manual.project.deadlineDate,'');
+  await client.synchronizeApplicationWorkspace(ownerA);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(ownerA).n,2);
+  assert.deepEqual((await(await request('/v1/me/applications','GET',undefined,'b')).json()).items,[]);
+  const syncedManual=client.readLocalApplicationRows(ownerA).find(row=>row.project.projectName==='Private application');
+  assert.match(syncedManual.item.projectId,/^custom-[a-f0-9]{64}$/);
+  assert.deepEqual((await(await request('/v1/me/notices/by-ids','POST',{ids:[syncedManual.item.projectId]},'b')).json()).items,[]);
+  const currentPublic=client.readLocalApplicationRows(ownerA).find(row=>row.item.projectId==='notice-001');
+  assert.equal(await client.deleteUserProject(currentPublic.item.userProjectId),true);assert.equal(remote(),undefined);
+ });
+ await withCurrentClient(worker,env,clerkFixture('a'),async client=>{
+  await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+  const restored=await client.fetchApplicationRows(ownerA);
+  assert.equal(restored.length,1);assert.equal(restored[0].project.projectName,'Private application');
+  assert.equal(restored[0].project.deadlineDate,'');assert.equal(restored[0].noticeAvailable,true);
+  await client.synchronizeApplicationWorkspace(ownerA);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(ownerA).n,1);
+ });}finally{db.close();}
 });
 
 
@@ -256,4 +309,234 @@ test('website recovery enables only authenticated owner writes, closes public D1
  assert.equal((await call('/v1/me/profile','PUT',{expectedRevision:1,patch:{nickname:'Synthetic recovery'}})).status,200);
  assert.equal(db.prepare('SELECT nickname FROM main__profiles WHERE id=?').get(ownerA).nickname,'Synthetic recovery');assert.equal(db.prepare('SELECT nickname FROM main__profiles WHERE id=?').get(ownerB).nickname,'Bob');
  assert.equal((await call('/v1/payments/jianpay/notify','POST',{})).status,503);db.close();
+});
+
+test('current manual-project synchronization retries a lost response without duplicating or dropping the local entry',async()=>{
+ const {db,worker,env}=setup();
+ try{await withCurrentClient(worker,env,clerkFixture('a'),async client=>{
+  await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+  await client.fetchUserProjects();
+  const baseFetch=globalThis.fetch;let loseResponse=true;
+  globalThis.fetch=async(input,init)=>{
+   const response=await baseFetch(input,init);
+   if(loseResponse&&new URL(input).pathname==='/v1/me/manual-projects')throw new TypeError('Synthetic lost response after commit');
+   return response;
+  };
+  const manual=await client.createManualApplicationEntry({schoolName:'Synthetic School',departmentName:'Test',projectName:'Retry safely',projectType:'夏令营',discipline:'Engineering',deadlineDate:''},ownerA);
+  await assert.rejects(client.synchronizeApplicationWorkspace(ownerA));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(ownerA).n,1);
+  assert.equal(client.readLocalApplicationRows(ownerA)[0].item.projectId,manual.project.id);
+  loseResponse=false;
+  await client.synchronizeApplicationWorkspace(ownerA);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(ownerA).n,1);
+  const rows=client.readLocalApplicationRows(ownerA);
+  assert.equal(rows.length,1);assert.equal(rows[0].project.projectName,'Retry safely');
+  assert.match(rows[0].item.projectId,/^custom-[a-f0-9]{64}$/);
+ });}finally{db.close();}
+});
+
+test('current manual sync uses the latest edit after POST, and a newer edit during PUT survives a rejected sync',async()=>{
+ const {db,worker,env}=setup();
+ try{await withCurrentClient(worker,env,clerkFixture('a'),async(client,{storage})=>{
+  await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});await client.fetchUserProjects();
+  await client.createManualApplicationEntry({schoolName:'Synthetic School',projectName:'Concurrent edit',projectType:'夏令营',departmentName:'Test',discipline:'Engineering',deadlineDate:''},ownerA);
+  const baseFetch=globalThis.fetch;let editOnPost=true,editOnPut=false;
+  globalThis.fetch=async(input,init)=>{
+   const response=await baseFetch(input,init),path=new URL(input).pathname;
+   if(editOnPost&&path==='/v1/me/manual-projects'){
+    editOnPost=false;changeLocalApplications(storage,items=>items.map(item=>({...item,myNotes:'NEW during POST'})));
+   }else if(editOnPut&&init?.method==='PUT'&&path.startsWith('/v1/me/applications/')){
+    editOnPut=false;changeLocalApplications(storage,items=>items.map(item=>({...item,myNotes:'NEW during PUT'})));
+   }
+   return response;
+  };
+  await client.synchronizeApplicationWorkspace(ownerA);
+  const note=()=>db.prepare('SELECT my_notes FROM main__applications WHERE user_id=?').get(ownerA).my_notes;
+  assert.equal(note(),'NEW during POST');assert.equal(client.readLocalApplicationRows(ownerA)[0].item.myNotes,'NEW during POST');
+  changeLocalApplications(storage,items=>items.map(item=>({...item,myNotes:'SENT before PUT'})));
+  editOnPut=true;await assert.rejects(client.synchronizeApplicationWorkspace(ownerA),/新修改已保留/);
+  assert.equal(note(),'SENT before PUT');assert.equal(client.readLocalApplicationRows(ownerA)[0].item.myNotes,'NEW during PUT');
+  await client.synchronizeApplicationWorkspace(ownerA);assert.equal(note(),'NEW during PUT');
+ });}finally{db.close();}
+});
+
+test('manual create receipt cannot resurrect an application deleted while its POST was pending',async()=>{
+ const {db,worker,env}=setup();
+ try{await withCurrentClient(worker,env,clerkFixture('a'),async(client,{storage})=>{
+  await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});await client.fetchUserProjects();
+  await client.createManualApplicationEntry({schoolName:'Synthetic School',projectName:'Delete while pending',projectType:'夏令营',departmentName:'Test',discipline:'Engineering',deadlineDate:''},ownerA);
+  const baseFetch=globalThis.fetch;
+  globalThis.fetch=async(input,init)=>{
+   const response=await baseFetch(input,init);
+   if(new URL(input).pathname==='/v1/me/manual-projects'){
+    changeLocalApplications(storage,()=>[]);
+    const key='seekoffer-manual-projects:'+ownerA,payload=JSON.parse(storage.getItem(key));payload.items=[];storage.setItem(key,JSON.stringify(payload));
+   }
+   return response;
+  };
+  await client.synchronizeApplicationWorkspace(ownerA);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications WHERE user_id=?').get(ownerA).n,0);
+  assert.deepEqual(client.readLocalApplicationRows(ownerA),[]);
+ });}finally{db.close();}
+});
+
+for(const switchKind of ['other account','same account new session'])test('manual sync stops before sending after token acquisition changes '+switchKind,async()=>{
+ const {db,worker,env}=setup(),sdk=clerkFixture('a');
+ try{await withCurrentClient(worker,env,sdk,async(client,{storage,paths})=>{
+  await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});await client.fetchUserProjects();
+  await client.createManualApplicationEntry({schoolName:'Account A private school',projectName:'Account A private project',projectType:'夏令营',departmentName:'Test',discipline:'Engineering',deadlineDate:''},ownerA);
+  const before=paths.length;
+  sdk.session.getToken=async()=>{
+   const subject=switchKind==='other account'?'b':'a',userId=switchKind==='other account'?ownerB:ownerA;
+   sdk.user={...sdk.user,id:subject};sdk.session={id:'replacement-session',getToken:async()=>subject};
+   const stored=JSON.parse(storage.getItem('seekoffer-user-session'));storage.setItem('seekoffer-user-session',JSON.stringify({...stored,userId,authSubject:subject,authSessionId:'replacement-session'}));
+   return subject;
+  };
+  await assert.rejects(client.synchronizeApplicationWorkspace(ownerA));
+  assert.equal(paths.slice(before).some(path=>path==='/v1/me/manual-projects:POST'),false);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications').get().n,0);
+  assert.equal(JSON.parse(storage.getItem('seekoffer-my-application-table:'+ownerA)).items.length,1);
+ });}finally{db.close();}
+});
+
+test('a free member can join ten notices through the website and reopen them without billing calls or redundant writes',async()=>{
+ const {db,worker,env,request}=setup();
+ try{
+  await withCurrentClient(worker,env,clerkFixture('a'),async(client,{paths})=>{
+   await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+   for(let i=0;i<10;i++)await client.addProjectToApplicationTable(sample(i).id);
+   await client.addProjectToApplicationTable(sample(9).id);
+   assert.equal(paths.filter(p=>p==='/v1/me/applications:POST').length,10);
+   assert.equal(paths.filter(p=>p==='/v1/me/applications:GET').length,1,'joining is not a full-list operation');
+   assert.equal(paths.some(p=>p.endsWith(':PUT')||p.includes('/billing')),false);
+   const rows=await client.fetchApplicationRows(ownerA);
+   assert.equal(rows.length,10);
+   assert.ok(rows.every(row=>row.noticeAvailable));
+   paths.length=0;
+   await client.updateUserProject(rows[0].item.userProjectId,{myNotes:'one changed project'});
+   assert.equal(paths.filter(p=>p.endsWith(':PUT')).length,1);
+   paths.length=0;
+   await client.synchronizeApplicationWorkspace(ownerA);
+   assert.equal(paths.filter(p=>p==='/v1/me/applications:GET').length,1,'shared application and manual-project read');
+   assert.equal(paths.some(p=>p.endsWith(':PUT')),false);
+  });
+  const member=await(await request('/v1/me/billing','POST',{action:'get-entitlement'})).json();
+  assert.equal(member.isPro,false);
+  assert.equal(member.applicationCount,10);
+  assert.equal(member.applicationsUnlimited,true);
+  assert.equal(member.freeLimit,null);
+  assert.equal(member.fillUsage.limit,3);
+  await withCurrentClient(worker,env,clerkFixture('a'),async(client,{paths})=>{
+   await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+   const rows=await client.fetchApplicationRows(ownerA);
+   assert.equal(rows.length,10);
+   assert.equal(rows.filter(row=>row.item.myNotes==='one changed project').length,1);
+   assert.equal(paths.some(p=>p.endsWith(':PUT')),false);
+  });
+ }finally{db.close();}
+});
+
+test('dashboard enforces the same role boundaries as direct reads and reports partial failures',async()=>{
+ const {db,env,queries}=setup();
+ try{
+  const read=(role)=>adminAction(env.CORE,{...superAdmin,role},{resource:'dashboard',action:'snapshot'},false);
+  const review=await read('content_reviewer');
+  assert.ok(review.notices);assert.ok(review.offers);
+  assert.equal(review.downloads,null);assert.equal(review.feedback,null);
+  assert.ok(!queries.some(sql=>sql.includes('main__desktop_download_attempts')));
+  const observer=await read('readonly_admin');
+  assert.equal(observer.notices,null);assert.equal(observer.offers,null);assert.equal(observer.feedback,null);
+  assert.ok(observer.downloads);assert.deepEqual(observer.unavailable,[]);
+  await assert.rejects(()=>read('unknown'),/ADMIN_PERMISSION_DENIED/);
+  const prepare=env.CORE.prepare;
+  env.CORE.prepare=sql=>{
+    if(sql.includes('FROM main__offer_posts')&&sql.includes('ORDER BY'))throw Error('synthetic list failure');
+    return prepare(sql);
+  };
+  const dashboard=await read('super_admin');
+  assert.deepEqual(dashboard.unavailable,['offers']);
+  assert.equal(dashboard.offers,null);assert.ok(dashboard.notices);assert.ok(dashboard.downloads);
+  assert.ok(!JSON.stringify(dashboard).includes('synthetic list failure'));
+ }finally{db.close();}
+});
+
+test('multiple pages and owner-bound ID batches keep every row, including unavailable notices',async()=>{
+ const {db,worker,env}=setup();
+ try{
+  for(let i=0;i<205;i++){
+   const id=sample(i).id;
+   if(i>=48){
+    const fixture=sample(i),columns=Object.keys(fixture);
+    db.prepare('INSERT INTO main__notices('+columns.join(',')+') VALUES('+columns.map(()=>'?').join(',')+')').run(...Object.values(fixture));
+   }
+   db.prepare('INSERT INTO main__applications(id,user_id,project_id) VALUES(?,?,?)').run('app-'+id,ownerA,id);
+  }
+  db.prepare("UPDATE main__notices SET admin_status='hidden' WHERE id='notice-105'").run();
+  await withCurrentClient(worker,env,clerkFixture('a'),async(client,{paths})=>{
+   await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+   const rows=await client.fetchApplicationRows(ownerA);
+   assert.equal(rows.length,205);
+   assert.equal(rows.filter(row=>row.noticeAvailable).length,204);
+   assert.equal(rows.find(row=>row.item.projectId==='notice-105').noticeAvailability,'missing');
+   assert.equal(paths.filter(p=>p==='/v1/me/applications:GET').length,3);
+   assert.equal(paths.filter(p=>p==='/v1/me/notices/by-ids:POST').length,3);
+   assert.equal(paths.some(p=>p.endsWith(':PUT')),false);
+  });
+ }finally{db.close();}
+});
+
+test('a stale browser cannot overwrite, delete or resurrect a project changed elsewhere',async()=>{
+ const {db,worker,env,request}=setup();
+ try{
+  const row=await(await request('/v1/me/applications','POST',{projectId:'notice-001'})).json();
+  await withCurrentClient(worker,env,clerkFixture('a'),async client=>{
+   await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+   await client.fetchUserProjects();
+   const path='/v1/me/applications/'+row.id;
+   assert.equal((await request(path,'PUT',{expectedRevision:1,patch:{my_notes:'device B'}})).status,200);
+   await assert.rejects(client.updateUserProject(row.id,{myNotes:'stale A'}),{status:409});
+   await assert.rejects(client.deleteUserProject(row.id),{status:409});
+   assert.equal(client.readLocalApplicationRows(ownerA).length,1);
+   await client.synchronizeApplicationWorkspace(ownerA);
+   assert.equal(client.readLocalApplicationRows(ownerA)[0].item.myNotes,'device B');
+   assert.equal((await request(path,'DELETE',{expectedRevision:2})).status,200);
+   await client.synchronizeApplicationWorkspace(ownerA);
+   assert.equal(client.readLocalApplicationRows(ownerA).length,0);
+   assert.equal(db.prepare('SELECT count(*) AS n FROM main__applications').get().n,0);
+  });
+ }finally{db.close();}
+});
+
+test('rapid edits serialize by account, send only changed fields, and ignore no-op saves',async()=>{
+ const {db,worker,env}=setup();
+ try{await withCurrentClient(worker,env,clerkFixture('a'),async client=>{
+  await client.signInWithPasswordAccount({identifier:'synthetic@example.invalid',password:'synthetic-password'});
+  const added=await client.addProjectToApplicationTable('notice-005');
+  const writes=[],send=globalThis.fetch;
+  globalThis.fetch=async(input,init)=>{
+   if(init?.method==='PUT')writes.push(JSON.parse(init.body));
+   return send(input,init);
+  };
+  await Promise.all(['first','last','last'].map(myNotes=>client.updateUserProject(added.userProjectId,{myNotes})));
+  assert.deepEqual(writes,[{expectedRevision:1,patch:{my_notes:'first'}},{expectedRevision:2,patch:{my_notes:'last'}}]);
+  assert.equal(db.prepare('SELECT my_notes FROM main__applications WHERE id=?').get(added.userProjectId).my_notes,'last');
+  assert.equal(client.readLocalApplicationRows(ownerA)[0].item.myNotes,'last');
+ });}finally{db.close();}
+});
+
+test('public highlights re-check moderation without re-scanning the catalog',async()=>{
+ const {db,request,queries}=setup();
+ try{
+  const before=await (await request('/v1/notices')).json();
+  assert.equal(before.pagination.total,48);
+  assert.equal(before.facets.collegeStats.reduce((n,item)=>n+item.total,0),48);
+  const revoked=before.sideData.latestProjects[0].id;
+  db.prepare("UPDATE main__notices SET is_private=1 WHERE id=?").run(revoked);
+  db.exec("UPDATE _runtime_state SET value='moderation' WHERE key='notice_version'");
+  const after=await (await request('/v1/notices')).json();
+  assert.ok(![...after.items,...after.sideData.latestProjects,...after.sideData.urgentProjects].some(item=>item.id===revoked));
+  const scans=queries.filter(sql=>sql.startsWith('SELECT /* notice-dimensions-v1 */'));
+  assert.equal(scans.length,1);
+  assert.equal(queries.filter(sql=>sql.startsWith('SELECT catalog_projection FROM main__notices n WHERE')).length,0);
+ }finally{db.close();}
 });

@@ -1,78 +1,15 @@
 'use client';
-
-import { useEffect, useState } from 'react';
-import { fetchBillingEntitlement, type BillingEntitlementResponse } from '@/lib/billing-api';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { billingOwnerKey, fetchBillingEntitlement } from '@/lib/billing-api';
+import { emptyMembershipSnapshot, getMembershipSnapshot, subscribeMembership } from '@/lib/pro-membership-state';
 import { useUserSessionState } from './use-user-session';
-
-type ProEntitlementState = {
-  loading: boolean;
-  error: string;
-  data: BillingEntitlementResponse | null;
-  refresh: () => Promise<void>;
-};
-
-export function useProEntitlement(): ProEntitlementState {
-  const { loggedIn, isMember, ready } = useUserSessionState();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [data, setData] = useState<BillingEntitlementResponse | null>(null);
-
-  async function loadEntitlement(options: { force: boolean }) {
-    setLoading(true);
-    setError('');
-    try {
-      setData(await fetchBillingEntitlement({ force: options.force }));
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Pro 权益读取失败。');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    let active = true;
-
-    async function run() {
-      await Promise.resolve();
-      if (!active) {
-        return;
-      }
-
-      if (!ready || !loggedIn || !isMember) {
-        setData(null);
-        setError('');
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      setError('');
-      try {
-        const entitlement = await fetchBillingEntitlement();
-        if (active) {
-          setData(entitlement);
-        }
-      } catch (requestError) {
-        if (active) {
-          setError(requestError instanceof Error ? requestError.message : 'Pro 权益读取失败。');
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void run();
-    return () => {
-      active = false;
-    };
-  }, [ready, loggedIn, isMember]);
-
-  return {
-    loading,
-    error,
-    data,
-    refresh: () => loadEntitlement({ force: true })
-  };
+export function useProEntitlement() {
+  const { session, ready } = useUserSessionState();
+  const ownerKey = ready ? billingOwnerKey(session) : null;
+  const snapshot = useSyncExternalStore(subscribeMembership, getMembershipSnapshot, () => emptyMembershipSnapshot);
+  const refresh = useCallback(async () => { if (ownerKey) await fetchBillingEntitlement({ ownerKey, force: true }).catch(() => undefined); }, [ownerKey]);
+  useEffect(() => { if (ownerKey) void fetchBillingEntitlement({ ownerKey }).catch(() => undefined); }, [ownerKey]);
+  const visible = ownerKey && snapshot.ownerKey === ownerKey ? snapshot : null;
+  const state = !ready ? 'loading' as const : !ownerKey ? 'guest' as const : !visible || visible.state === 'idle' ? 'loading' as const : visible.state;
+  return { ownerKey, state, data: visible?.data ?? null, error: visible?.error ?? '', loading: state === 'loading', refresh };
 }

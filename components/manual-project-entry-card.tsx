@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronUp, Plus, Save } from 'lucide-react';
-import { createManualApplicationEntry, type ManualProjectInput } from '@/lib/cloudbase-data';
+import { createManualApplicationEntry, type ManualProjectInput } from '@/lib/application-workspace';
 
 const initialForm: ManualProjectInput = {
   schoolName: '',

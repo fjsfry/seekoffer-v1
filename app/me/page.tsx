@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   BookCheck,
@@ -32,15 +32,14 @@ import { LoginRequiredCard } from '@/components/login-required-card';
 import { ManualProjectEntryCard } from '@/components/manual-project-entry-card';
 import { SiteShell } from '@/components/site-shell';
 import { cloudflareApiErrorMessage } from '@/lib/cloudflare-api';
+import { useApplicationList } from '@/hooks/use-application-list';
 import { useUserSessionState } from '@/hooks/use-user-session';
 import {
   deleteUserProject,
-  fetchApplicationRows,
   saveUserProfileToWorkspace,
   updateUserProject,
-  watchApplicationTable,
   type ApplicationRow
-} from '@/lib/cloudbase-data';
+} from '@/lib/application-workspace';
 import {
   formatNoticeDateOnly,
   getDisplayDiscipline,
@@ -51,21 +50,18 @@ import {
 } from '@/lib/notice-display';
 import { buildNoticeDetailHref } from '@/lib/notice-links';
 import { matchesSchoolRange } from '@/lib/notice-taxonomy';
-import {
-  hydrateWorkbenchState,
-  saveWorkbenchState,
-  type WorkbenchCustomTodo,
-  type WorkbenchMentorContact
-} from '@/lib/workbench-state';
+import type { WorkbenchCustomTodo, WorkbenchMentorContact } from '@/lib/workbench-state';
+import { draftOwner } from '@/lib/workbench-draft';
+import { useWorkbenchDraft } from '@/hooks/use-workbench-draft';
 import {
   materialChecklistDefinitions,
   priorityOptions,
   userStatusOptions,
   type MaterialChecklistKey,
   type UserProjectRecord
-} from '@/lib/mock-data';
+} from '@/lib/application-model';
 import { resolveNoticeLogoSource } from '@/lib/school-mark-source';
-import { updateUserProfile, type UserProfile } from '@/lib/user-session';
+import { updateUserProfile, type UserProfile, type UserSession } from '@/lib/user-session';
 
 const emptyProfile: UserProfile = {
   nickname: '',
@@ -76,10 +72,6 @@ const emptyProfile: UserProfile = {
   targetMajor: '',
   targetRegion: ''
 };
-
-const TODO_COMPLETED_STORAGE_KEY = 'seekoffer-workbench-completed-todos';
-const TODO_CUSTOM_STORAGE_KEY = 'seekoffer-workbench-custom-todos';
-const CONTACTS_STORAGE_KEY = 'seekoffer-workbench-mentor-contacts';
 
 type WorkbenchTypeFilter = '全部' | '夏令营' | '预推免' | '正式推免' | '宣讲会' | '入营名单';
 type WorkbenchRangeFilter = '全部' | '985' | '211' | '双一流' | '其他';
@@ -131,55 +123,6 @@ function isProfileComplete(profile: UserProfile) {
   return Boolean(profile.undergraduateSchool && profile.major && profile.targetMajor && profile.targetRegion);
 }
 
-function readBrowserArray(key: string) {
-  if (typeof window === 'undefined') {
-    return [] as string[];
-  }
-
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) {
-      return [] as string[];
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-  } catch {
-    return [] as string[];
-  }
-}
-
-function readCustomTodos() {
-  if (typeof window === 'undefined') {
-    return [] as WorkbenchCustomTodo[];
-  }
-
-  try {
-    const raw = window.localStorage.getItem(TODO_CUSTOM_STORAGE_KEY);
-    if (!raw) {
-      return [] as WorkbenchCustomTodo[];
-    }
-
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed
-          .filter((item): item is WorkbenchCustomTodo => Boolean(item?.id) && Boolean(item?.text))
-          .map((item) => ({
-            id: String(item.id),
-            text: String(item.text),
-            ...(item.date ? { date: String(item.date) } : {}),
-            ...(item.type ? { type: String(item.type) } : {}),
-            ...(item.note ? { note: String(item.note) } : {}),
-            ...(item.createdAt ? { createdAt: String(item.createdAt) } : {}),
-            ...(item.updatedAt ? { updatedAt: String(item.updatedAt) } : {}),
-            ...(item.deletedAt ? { deletedAt: String(item.deletedAt) } : {}),
-            ...(typeof item.completed === 'boolean' ? { completed: item.completed } : {})
-          }))
-      : [];
-  } catch {
-    return [] as WorkbenchCustomTodo[];
-  }
-}
-
 function createEmptyContact(): MentorContact {
   return {
     id: `contact-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -225,24 +168,6 @@ function normalizeContact(raw: Partial<WorkbenchMentorContact>): MentorContact {
       : '未联系',
     updatedAt: raw.updatedAt || new Date().toISOString()
   };
-}
-
-function readStoredContacts() {
-  if (typeof window === 'undefined') {
-    return [] as MentorContact[];
-  }
-
-  try {
-    const raw = window.localStorage.getItem(CONTACTS_STORAGE_KEY);
-    if (!raw) {
-      return [] as MentorContact[];
-    }
-
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((item) => normalizeContact(item)) : [];
-  } catch {
-    return [] as MentorContact[];
-  }
 }
 
 function getContactSearchText(contact: MentorContact) {
@@ -497,14 +422,30 @@ function sortWorkbenchRows(rows: ApplicationRow[], sortBy: WorkbenchSortOption) 
 }
 
 export default function MePage() {
-  const { session, ready, loggedIn } = useUserSessionState();
+  const { session, ready } = useUserSessionState();
+  const owner = draftOwner(session);
+  if (!ready || !owner || !session) {
+    return <SiteShell><LoginRequiredCard
+      title="别再用 Excel 追保研截止了"
+      description="登录后可以保存目标项目、管理申请状态、记录材料进度，并集中维护申请清单。"
+    /></SiteShell>;
+  }
+  return <AccountWorkspace key={JSON.stringify([owner, session.authSessionId])} owner={owner} session={session} />;
+}
+
+function AccountWorkspace({ owner, session }: { owner: string; session: UserSession }) {
+  const {
+    completedTodoIds, setCompletedTodoIds, customTodos, setCustomTodos, contacts, setContacts,
+    workbenchSyncStatus, workbenchSyncError, retrySync, storageError
+  } = useWorkbenchDraft(owner, session, normalizeContact);
   const sessionProfile = session?.profile || emptyProfile;
   const profileOwnerId = session?.userId || session?.email || session?.phone || 'guest';
   const [draftFormState, setDraftFormState] = useState<{ ownerId: string; value: UserProfile }>({
     ownerId: '',
     value: emptyProfile
   });
-  const [rows, setRows] = useState<ApplicationRow[]>([]);
+  const { rows, status: applicationStatus, loading: rowsLoading, unavailable, retry: retryApplications } = useApplicationList(session.userId);
+  const unknownTotal = !rows.length && (rowsLoading || unavailable);
   const [saveMessageState, setSaveMessageState] = useState<{ ownerId: string; value: string }>({
     ownerId: '',
     value: ''
@@ -513,16 +454,7 @@ export default function MePage() {
     ownerId: '',
     value: true
   });
-  const [completedTodoIds, setCompletedTodoIds] = useState<string[]>(() => readBrowserArray(TODO_COMPLETED_STORAGE_KEY));
-  const [customTodos, setCustomTodos] = useState<WorkbenchCustomTodo[]>(() => readCustomTodos());
-  const [todoSyncOwnerId, setTodoSyncOwnerId] = useState('');
-  const [todoSyncReady, setTodoSyncReady] = useState(false);
-  const [workbenchSyncStatus, setWorkbenchSyncStatus] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
-  const [workbenchSyncError, setWorkbenchSyncError] = useState('');
-  const [syncRetry, setSyncRetry] = useState(0);
-  const retryAttempts = useRef(0);
-  const workbenchEditVersion = useRef(0);
-  const [rowsLoading, setRowsLoading] = useState(true);
+  const [applicationError, setApplicationError] = useState('');
   const [deletingProjectId, setDeletingProjectId] = useState('');
   const [activeSection, setActiveSection] = useState<WorkbenchSection>('applications');
   const [applicationTypeFilter, setApplicationTypeFilter] = useState<WorkbenchTypeFilter>('全部');
@@ -538,7 +470,6 @@ export default function MePage() {
   const [scheduleDoneFilter, setScheduleDoneFilter] = useState<ScheduleDoneFilter>('全部');
   const [scheduleKeyword, setScheduleKeyword] = useState('');
   const [calendarMonth, setCalendarMonth] = useState(() => getMonthKey());
-  const [contacts, setContacts] = useState<MentorContact[]>(() => readStoredContacts());
   const [contactRangeFilter, setContactRangeFilter] = useState<ContactRangeFilter>('全部');
   const [contactFeedbackFilter, setContactFeedbackFilter] = useState<'全部' | ContactFeedbackStatus>('全部');
   const [contactDeliveryFilter, setContactDeliveryFilter] = useState<'全部' | ContactDeliveryStatus>('全部');
@@ -550,8 +481,6 @@ export default function MePage() {
     profileExpandedState.ownerId === profileOwnerId
       ? profileExpandedState.value
       : !isProfileComplete(sessionProfile);
-  const syncableUserId =
-    session?.loggedIn && session.authProvider !== 'anonymous' && session.userId ? session.userId : '';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -567,154 +496,6 @@ export default function MePage() {
       value
     });
   }
-
-  useEffect(() => {
-    if (!loggedIn) {
-      return () => undefined;
-    }
-
-    let active = true;
-
-    const load = async () => {
-      setRowsLoading(true);
-      try {
-        const merged = await fetchApplicationRows();
-        if (active) {
-          setRows(merged);
-        }
-      } finally {
-        if (active) {
-          setRowsLoading(false);
-        }
-      }
-    };
-
-    void load();
-    const dispose = watchApplicationTable(load);
-
-    return () => {
-      active = false;
-      dispose();
-    };
-  }, [loggedIn]);
-
-  useEffect(() => {
-    if (!syncableUserId) {
-      setTodoSyncOwnerId('');
-      setTodoSyncReady(false);
-      setWorkbenchSyncStatus('local');
-      return () => undefined;
-    }
-
-    let active = true;
-
-    const hydrateRemoteTodos = async () => {
-      const editVersion = workbenchEditVersion.current;
-      setWorkbenchSyncStatus('syncing');
-      try {
-        const mergedState = await hydrateWorkbenchState(syncableUserId, {
-          completedTodoIds: readBrowserArray(TODO_COMPLETED_STORAGE_KEY),
-          customTodos: readCustomTodos(),
-          contacts: readStoredContacts()
-        });
-
-        if (!active) {
-          return;
-        }
-
-        if (workbenchEditVersion.current === editVersion) {
-          setCompletedTodoIds(mergedState.completedTodoIds);
-          setCustomTodos(mergedState.customTodos);
-          setContacts(mergedState.contacts.map((contact) => normalizeContact(contact)));
-        }
-        setTodoSyncOwnerId(syncableUserId);
-        setTodoSyncReady(true);
-        setWorkbenchSyncStatus('synced');
-      } catch (error) {
-        console.error('[Seekoffer][workbench] hydrate workbench state failed', error);
-        if (active) {
-          setWorkbenchSyncStatus('error');
-          setWorkbenchSyncError(cloudflareApiErrorMessage(error, '连接暂时中断，修改已保存在本机'));
-        }
-      }
-    };
-
-    void hydrateRemoteTodos();
-
-    return () => {
-      active = false;
-    };
-  }, [syncableUserId, syncRetry]);
-
-  useEffect(() => {
-    if (workbenchSyncStatus === 'synced') retryAttempts.current = 0;
-    if (workbenchSyncStatus !== 'error' || !syncableUserId) return;
-    const retry = () => setSyncRetry(value => value + 1);
-    const online = () => { retryAttempts.current = 0; retry(); };
-    window.addEventListener('online', online);
-    const timer = navigator.onLine && retryAttempts.current < 3
-      ? window.setTimeout(retry, 30000 * 2 ** retryAttempts.current++)
-      : undefined;
-    return () => { window.clearTimeout(timer); window.removeEventListener('online', online); };
-  }, [workbenchSyncStatus, syncableUserId]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(TODO_COMPLETED_STORAGE_KEY, JSON.stringify(completedTodoIds));
-    }
-  }, [completedTodoIds]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(TODO_CUSTOM_STORAGE_KEY, JSON.stringify(customTodos));
-    }
-  }, [customTodos]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(CONTACTS_STORAGE_KEY, JSON.stringify(contacts));
-    }
-  }, [contacts]);
-
-  useEffect(() => {
-    if (!todoSyncReady || !syncableUserId || todoSyncOwnerId !== syncableUserId) {
-      return () => undefined;
-    }
-
-    let cancelled = false;
-    const persistRemoteTodos = async () => {
-      setWorkbenchSyncStatus('syncing');
-      try {
-        const saved = await saveWorkbenchState(syncableUserId, {
-          completedTodoIds,
-          customTodos,
-          contacts
-        });
-        if (!cancelled) {
-          setCompletedTodoIds(current => JSON.stringify(current) === JSON.stringify(saved.completedTodoIds) ? current : saved.completedTodoIds);
-          setCustomTodos(current => JSON.stringify(current) === JSON.stringify(saved.customTodos) ? current : saved.customTodos);
-          const savedContacts = saved.contacts.map(contact => normalizeContact(contact));
-          setContacts(current => JSON.stringify(current) === JSON.stringify(savedContacts) ? current : savedContacts);
-          setWorkbenchSyncStatus('synced');
-        }
-      } catch (error) {
-        if (!cancelled) {
-          console.error('[Seekoffer][workbench] save workbench state failed', error);
-          setWorkbenchSyncStatus('error');
-          setWorkbenchSyncError(cloudflareApiErrorMessage(error, '连接暂时中断，修改已保存在本机'));
-        }
-      }
-    };
-
-    const timer = window.setTimeout(() => {
-      void persistRemoteTodos();
-    }, 600);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [completedTodoIds, contacts, customTodos, syncableUserId, todoSyncOwnerId, todoSyncReady]);
 
   const stats = useMemo(
     () => ({
@@ -818,9 +599,14 @@ export default function MePage() {
   }
 
   async function handleSaveProfile() {
-    updateUserProfile(form);
-    const synced = await saveUserProfileToWorkspace(form);
-    setSaveMessage(synced ? '基本信息已保存并同步。' : '基本信息已保存。');
+    try {
+      const synced = await saveUserProfileToWorkspace(form);
+      updateUserProfile(form);
+      setSaveMessage(synced ? '基本信息已保存并同步。' : '基本信息已保存。');
+    } catch (error) {
+      setSaveMessage(cloudflareApiErrorMessage(error, '资料仍在编辑框中，请重试保存。'));
+      return;
+    }
 
     if (isProfileComplete(form)) {
       setProfileExpandedState({
@@ -831,7 +617,6 @@ export default function MePage() {
   }
 
   function handleScheduleDoneChange(id: string, done: boolean) {
-    workbenchEditVersion.current++;
     setCustomTodos(current => current.map(item => item.id === id ? { ...item, completed: done, updatedAt: new Date().toISOString() } : item));
     setCompletedTodoIds((current) => {
       if (done) {
@@ -843,7 +628,6 @@ export default function MePage() {
   }
 
   function handleClearCompleted() {
-    workbenchEditVersion.current++;
     const now = new Date().toISOString();
     const customTodoIds = new Set(customTodos.map((item) => item.id));
     setCustomTodos((current) => current.map((item) => completedTodoIds.includes(item.id) ? { ...item, deletedAt: now, updatedAt: now } : item));
@@ -857,7 +641,6 @@ export default function MePage() {
     }
 
     const nextId = `custom-${Date.now()}`;
-    workbenchEditVersion.current++;
     setCustomTodos((current) => [
       ...current,
       {
@@ -879,7 +662,6 @@ export default function MePage() {
   }
 
   function handleUpdateScheduleTodo(id: string, patch: Partial<Omit<WorkbenchCustomTodo, 'id'>>) {
-    workbenchEditVersion.current++;
     setCustomTodos((current) =>
       current.map((todo) => {
         if (todo.id !== id) {
@@ -921,14 +703,12 @@ export default function MePage() {
   }
 
   function handleDeleteScheduleTodo(id: string) {
-    workbenchEditVersion.current++;
     const now = new Date().toISOString();
     setCustomTodos((current) => current.map((todo) => todo.id === id ? { ...todo, deletedAt: now, updatedAt: now } : todo));
     setCompletedTodoIds((current) => current.filter((item) => item !== id));
   }
 
   function handleAddContact() {
-    workbenchEditVersion.current++;
     const nextContact = createEmptyContact();
     setContacts((current) => [nextContact, ...current]);
     setContactRangeFilter('全部');
@@ -941,7 +721,6 @@ export default function MePage() {
   }
 
   function handleContactChange<K extends keyof MentorContact>(id: string, key: K, value: MentorContact[K]) {
-    workbenchEditVersion.current++;
     setContacts((current) =>
       current.map((contact) =>
         contact.id === id
@@ -956,25 +735,8 @@ export default function MePage() {
   }
 
   function handleDeleteContact(id: string) {
-    workbenchEditVersion.current++;
     const now = new Date().toISOString();
     setContacts((current) => current.map((contact) => contact.id === id ? { ...contact, deletedAt: now, updatedAt: now } : contact));
-  }
-
-  if (!ready) {
-    return (
-      <SiteShell>
-        <LoginRequiredCard
-          title="别再用 Excel 追保研截止了"
-          description="免费创建申请表，保存目标院校、申请状态和材料进度。通知库、资源库和院校库仍可直接浏览。"
-        />
-      </SiteShell>
-    );
-  }
-
-  async function refreshApplicationRows() {
-    const merged = await fetchApplicationRows();
-    setRows(merged);
   }
 
   async function handleDeleteApplication(row: ApplicationRow) {
@@ -986,11 +748,13 @@ export default function MePage() {
 
     setDeletingProjectId(row.item.userProjectId);
     try {
+      setApplicationError('');
       await deleteUserProject(row.item.userProjectId);
-      await refreshApplicationRows();
       if (openChecklistId === row.item.userProjectId) {
         setOpenChecklistId('');
       }
+    } catch (error) {
+      setApplicationError(cloudflareApiErrorMessage(error, '删除未完成，申请记录已保留。'));
     } finally {
       setDeletingProjectId('');
     }
@@ -999,33 +763,36 @@ export default function MePage() {
   const baoYanCountdownDays = getAnnualCountdownDays(BAOYAN_DATE_MONTH, BAOYAN_DATE_DAY);
 
   async function handleRecordChange(userProjectId: string, patch: Partial<UserProjectRecord>) {
-    await updateUserProject(userProjectId, patch);
-    await refreshApplicationRows();
+    setApplicationError('');
+    try { await updateUserProject(userProjectId, patch); }
+    catch (error) { setApplicationError(cloudflareApiErrorMessage(error, '修改未能同步，请检查后重试。')); }
   }
 
   async function handleToggleChecklist(userProjectId: string, field: MaterialChecklistKey, currentValue: boolean) {
     await handleRecordChange(userProjectId, { [field]: !currentValue } as Partial<UserProjectRecord>);
   }
 
-  if (!loggedIn) {
-    return (
-      <SiteShell>
-        <LoginRequiredCard
-          title="别再用 Excel 追保研截止了"
-          description="登录后可以保存目标项目、管理申请状态、记录材料进度，并集中维护申请清单。"
-        />
-      </SiteShell>
-    );
-  }
-
   return (
     <SiteShell>
+      {storageError && <p role="alert" className="text-sm text-amber-800">无法写入本机日程和联系人草稿，请先确认云端同步状态再关闭页面。</p>}
+      {applicationError && <p role="alert" className="text-sm text-rose-700">{applicationError}</p>}
       <section className="page-hero grid gap-6 px-6 py-7 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-center lg:px-8">
         <div>
           <h1 className="text-4xl font-semibold tracking-tight text-ink md:text-5xl">申请工作台</h1>
           <p className="mt-4 text-base leading-8 text-slate-600">
             集中管理申请清单、日程和导师联系，把每个目标项目推进到下一步。
           </p>
+          {applicationStatus && (
+            <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-amber-800">
+              <span>{applicationStatus}</span>
+              <button type="button" aria-label="重新同步申请清单" disabled={rowsLoading}
+                onClick={() => void retryApplications()}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-60">
+                <RefreshCw className={`h-3.5 w-3.5 ${rowsLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                重新同步
+              </button>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500" role="status" aria-live="polite">
             <span className={`h-2 w-2 rounded-full ${workbenchSyncStatus === 'error' ? 'bg-rose-500' : workbenchSyncStatus === 'syncing' ? 'animate-pulse bg-amber-400' : 'bg-emerald-500'}`} />
             {workbenchSyncStatus === 'syncing'
@@ -1034,9 +801,9 @@ export default function MePage() {
                 ? workbenchSyncError
                 : workbenchSyncStatus === 'synced'
                   ? '日程和联系人已同步'
-                  : '当前修改保存在本机'}
+                  : storageError ? '当前修改仅在本页可用' : '当前修改保存在本机'}
             {workbenchSyncStatus === 'error' && (
-              <button type="button" onClick={() => { retryAttempts.current = 0; setSyncRetry(value => value + 1); }} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-teal-700 hover:bg-teal-50" aria-label="重新同步日程和联系人">
+              <button type="button" onClick={retrySync} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-teal-700 hover:bg-teal-50" aria-label="重新同步日程和联系人">
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />重新同步
               </button>
             )}
@@ -1045,8 +812,8 @@ export default function MePage() {
 
         <div className="mx-auto grid w-full max-w-[520px] grid-cols-1 gap-3 sm:grid-cols-3 lg:mx-0 lg:justify-self-center">
           {[
-            { label: '申请项目', value: rowsLoading ? '—' : stats.total.toString(), icon: ClipboardList },
-            { label: '待补材料', value: rowsLoading ? '—' : stats.materialPending.toString(), icon: BookCheck },
+            { label: '申请项目', value: unknownTotal ? '—' : stats.total.toString(), icon: ClipboardList },
+            { label: '待补材料', value: unknownTotal ? '—' : stats.materialPending.toString(), icon: BookCheck },
             { label: '保研倒计时', value: `${baoYanCountdownDays}天`, hint: '距 9.22', icon: CalendarDays, featured: true }
           ].map((item) => {
             const Icon = item.icon;
@@ -1085,7 +852,7 @@ export default function MePage() {
         <section className="product-card rounded-[30px] p-3">
           <div className="grid gap-2 sm:grid-cols-3" role="tablist" aria-label="工作台视图">
             {[
-              { id: 'applications' as const, label: '申请清单', detail: `${stats.total} 个项目`, icon: ClipboardList },
+              { id: 'applications' as const, label: '申请清单', detail: unknownTotal ? '待确认' : `${stats.total} 个项目`, icon: ClipboardList },
               { id: 'schedule' as const, label: '我的日程', detail: `${filteredScheduleItems.length} 条日程`, icon: CalendarDays },
               { id: 'contacts' as const, label: '我的联系', detail: `${contactSummary.total} 位联系人`, icon: ListChecks }
             ].map((item) => {
@@ -1201,7 +968,7 @@ export default function MePage() {
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                 <div>
                   <h2 className="text-xl font-semibold text-ink">申请进度</h2>
-                  <p className="mt-1 text-sm text-slate-500">当前筛选出 {filteredApplicationRows.length} 个项目，所有状态、优先级和材料清单都在这里维护。</p>
+                  <p className="mt-1 text-sm text-slate-500">{unknownTotal ? '申请数量待确认' : `当前筛选出 ${filteredApplicationRows.length} 个项目`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {[
@@ -1231,15 +998,17 @@ export default function MePage() {
                   手动新增一个未收录项目
                 </summary>
                 <div className="mt-4">
-                  <ManualProjectEntryCard compact onCreated={refreshApplicationRows} />
+                  <ManualProjectEntryCard compact />
                 </div>
               </details>
 
               <div className="mt-5 grid gap-3">
-                {rowsLoading ? (
+                {rowsLoading && !rows.length ? (
                   [0, 1, 2].map((item) => (
                     <div key={item} className="h-44 animate-pulse rounded-[24px] border border-slate-100 bg-slate-50" />
                   ))
+                ) : unavailable ? (
+                  <p className="py-8 text-center text-sm text-slate-600">尚未取得云端清单，项目数量待确认。</p>
                 ) : applicationPreview.length ? (
                   applicationPreview.map((row) => (
                     <ApplicationProgressCard
@@ -1281,7 +1050,7 @@ export default function MePage() {
 
               {filteredApplicationRows.length ? (
                 <div className="mt-5 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                  共 {filteredApplicationRows.length} 个项目。状态、优先级、材料清单和备注修改后会自动同步到你的工作区。
+                  共 {filteredApplicationRows.length} 个项目。{session.authProvider === 'anonymous' ? '试用数据仅保存在本机。' : null}
                 </div>
               ) : null}
             </section>

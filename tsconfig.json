@@ -33,6 +33,7 @@
     "**/*.ts",
     "**/*.tsx",
     ".next-web/types/**/*.ts",
+    ".next-web-dev/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
     ".next-desktop-dev/types/**/*.ts"
@@ -40,6 +41,8 @@
   "exclude": [
     "node_modules",
     "supabase",
+    "backups",
+    "outputs",
     "workers",
     "artifacts"
   ]

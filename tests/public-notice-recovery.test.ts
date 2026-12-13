@@ -6,9 +6,31 @@ vi.mock('../lib/cloudflare-api', async () => {
 });
 import { cloudflareRequest, CloudflareApiError } from '../lib/cloudflare-api';
 import { fetchPublicNoticeSearch, clearPublicNoticeSearchCache } from '../lib/public-notice-api';
+import { buildPublicNoticeSearchResult } from '../lib/public-notice-search';
+import { mapNoticeRowToProject } from '../lib/notice-record';
 import type { NoticeSearchFilters } from '../lib/notice-query';
 const request = vi.mocked(cloudflareRequest);
 const filters: NoticeSearchFilters = { keyword: '', schoolName: '', region: '全部', majorKeyword: '', category: '全部', discipline: '全部', schoolRange: '全部', progress: '全部', deadlineQuick: '全部', fresh: '全部', publishDate: '', projectType: '全部', noticeKind: '全部', year: '2026', sortBy: 'publish' };
+it('keeps recent publications visible after closing and does not offer them as upcoming deadlines', () => {
+  const closed = mapNoticeRowToProject({
+    id: 'closed', schoolName: '甲校', projectName: '甲项目', year: 2026,
+    publishDate: '2026-05-06', deadlineDate: '2026-05-07'
+  })!;
+  const open = { ...closed, id: 'open', publishDate: '2026-05-04', deadlineDate: '2026-05-10' };
+  const input = [{ ...closed, deadlineLevel: 'future' as const, status: '报名中' as const }, open];
+  const result = buildPublicNoticeSearchResult(input, filters, {
+    now: new Date('2026-05-09T08:00:00+08:00'), page: 1, pageSize: 16, source: 'bundled'
+  });
+  expect(result.sideData.latestProjects.map(row => row.id)).toEqual(['closed', 'open']);
+  expect(result.sideData.latestProjects[0].deadlineLevel).toBe('expired');
+  expect(result.sideData.urgentProjects.map(row => row.id)).toEqual(['open']);
+  expect(input[0].deadlineLevel).toBe('future');
+});
+
+function livePage(id: string) {
+  const page = buildPublicNoticeSearchResult([], filters, { page: 1, pageSize: 16, source: 'cloudflare' });
+  return { ...page, source: 'd1', items: [{ id, projectName: id, tags: [] }], pagination: { ...page.pagination, total: 1, totalPages: 1 } };
+}
 afterEach(() => { vi.restoreAllMocks(); request.mockReset(); clearPublicNoticeSearchCache(); });
 
 it('fallback expires after 30 seconds instead of hiding recovered service for five minutes', async () => {
@@ -23,7 +45,7 @@ it('fallback expires after 30 seconds instead of hiding recovered service for fi
 });
 
 it('manual refresh retains the same query last good page during a temporary outage', async () => {
-  const data = { items: [{ id: 'live-notice' }], servedAt: new Date().toISOString(), source: 'd1' };
+  const data = livePage('live-notice');
   request.mockResolvedValueOnce(data);
   await fetchPublicNoticeSearch({ ...filters, keyword: 'last-good' }, 1);
   clearPublicNoticeSearchCache(); request.mockRejectedValueOnce(new TypeError('network'));
@@ -36,4 +58,50 @@ it('invalid queries and aborted requests do not get disguised as successful offl
   request.mockRejectedValueOnce(new CloudflareApiError(400, 'INVALID_FILTER'));
   await expect(fetchPublicNoticeSearch({ ...filters, keyword: 'invalid' }, 1)).rejects.toThrow('INVALID_FILTER');
   await expect(fetchPublicNoticeSearch(filters, 1, { signal: AbortSignal.abort() })).rejects.toThrow();
+});
+
+it('coalesces identical reads without letting one cancelled view abort another', async () => {
+  const c = new AbortController();
+  const query = { ...filters, keyword: 'same-flight' };
+  request.mockResolvedValueOnce(livePage('fresh'));
+  const first = fetchPublicNoticeSearch(query, 1, { signal: c.signal });
+  const second = fetchPublicNoticeSearch(query, 1);
+  c.abort();
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+  expect((await second).items[0].id).toBe('fresh');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('handles the transport’s actual status zero offline failure', async () => {
+  request.mockRejectedValueOnce(new CloudflareApiError(0, 'NETWORK_UNAVAILABLE'));
+  const result = await fetchPublicNoticeSearch({ ...filters, keyword: 'offline' }, 1);
+  expect(result).toMatchObject({ source: 'bundled', fallbackReason: 'network' });
+});
+
+it('an invalidated in-flight result cannot replace the refreshed page', async () => {
+  const query = { ...filters, keyword: 'race' };
+  let finish!: (v: unknown) => void;
+  request.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const old = fetchPublicNoticeSearch(query, 1);
+  await Promise.resolve();
+  clearPublicNoticeSearchCache();
+  request.mockResolvedValueOnce(livePage('fresh'));
+  await fetchPublicNoticeSearch(query, 1);
+  finish(livePage('old'));
+  await old;
+  expect((await fetchPublicNoticeSearch(query, 1)).items[0].id).toBe('fresh');
+});
+
+it('refuses a partial page before caching or rendering it', async () => {
+  request.mockResolvedValueOnce({ ...livePage('bad'), sideData: {} });
+  const result = await fetchPublicNoticeSearch({ ...filters, keyword: 'partial' }, 1);
+  expect(result.source).toBe('bundled');
+  expect(result.items).toEqual([]);
+});
+
+it('does not retry or use the historical catalog after an explicit detail denial', async () => {
+  const { fetchPublicNoticeById } = await import('../lib/public-notice-api');
+  request.mockRejectedValueOnce(new CloudflareApiError(404, 'NOTICE_UNAVAILABLE'));
+  await expect(fetchPublicNoticeById('removed')).resolves.toBeNull();
+  expect(request).toHaveBeenCalledOnce();
 });

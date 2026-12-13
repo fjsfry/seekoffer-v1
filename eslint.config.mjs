@@ -10,6 +10,7 @@ const eslintConfig = [
     ignores: [
       '.next/**',
       '.next-web/**',
+      '.next-web-dev/**',
       '.next-desktop/**',
       '.next-desktop-dev/**',
       '.wechat-codex/**',
