@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, unlinkS
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const webImage = 'seekoffer-workbench-download.png';
+const webImages = ['seekoffer-workbench-download.png', 'seekoffer-workbench-download-v0.2.22.png'];
 const native = [
   'desktop-splash.html',
   'desktop/application-progress-illustration.png',
@@ -32,8 +32,14 @@ export function prepareWebExport(root) {
     copies.push({ file, bytes: data.length });
   }
   const keep = readdirSync(join(out, 'desktop')).filter((name) => !native.includes('desktop/' + name));
-  assert.deepEqual(keep, [webImage], 'Classify desktop assets before exporting the website');
-  assert.ok(lstatSync(join(out, 'desktop', webImage)).isFile(), 'Missing download page screenshot');
+  assert.ok(
+    keep.length > 0 && keep.every((name) => webImages.includes(name)),
+    'Classify desktop assets before exporting the website'
+  );
+  assert.ok(
+    keep.some((name) => lstatSync(join(out, 'desktop', name)).isFile()),
+    'Missing download page screenshot'
+  );
   for (const copy of copies) unlinkSync(copy.file);
   return { removed: copies.length, bytes: copies.reduce((sum, copy) => sum + copy.bytes, 0) };
 }

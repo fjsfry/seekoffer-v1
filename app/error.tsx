@@ -1,30 +1,55 @@
 'use client';
 
-import Link from 'next/link';
-import dynamic from 'next/dynamic';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, RotateCcw } from 'lucide-react';
+import { useEffect } from 'react';
+import { emitDesktopFeedback } from '@/lib/desktop-route-events';
 
-const DesktopRouteError = process.env.NEXT_PUBLIC_SEEKOFFER_SURFACE === 'desktop'
-  ? dynamic(() => import('@/components/desktop-route-error')) : null;
-
-export default function AppError({ error, reset }: {
+export default function AppError({
+  error,
+  reset
+}: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  if (DesktopRouteError) return <DesktopRouteError error={error} reset={reset} />;
+  useEffect(() => {
+    console.error('[SeekOffer] route rendering failed', error);
+    emitDesktopFeedback({
+      message: '当前页面未能完成加载',
+      detail: '应用框架仍可使用，你可以重新尝试',
+      tone: 'error',
+      duration: 6000
+    });
+  }, [error]);
+
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-5 px-6 text-ink">
-      <h1 className="text-2xl font-semibold">页面暂时无法打开</h1>
-      <p role="alert" className="text-sm leading-6 text-slate-600">
-        请重试，或返回首页后重新打开。若刚完成付款，请先查看购买记录，避免重复支付。
-      </p>
-      <div className="flex flex-wrap items-center gap-5 text-sm font-semibold">
-        <button type="button" className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-3 text-white" onClick={reset}>
-          <RefreshCw aria-hidden="true" className="h-4 w-4" />重试
-        </button>
-        <Link className="text-brand" href="/">返回首页</Link>
-        <Link className="text-brand" href="/resources/purchases/">购买记录</Link>
+    <section
+      className="desktop-route-error-page"
+      aria-labelledby="desktop-route-error-title"
+    >
+      <div className="desktop-route-error" role="alert">
+        <span className="desktop-route-error-icon" aria-hidden="true">
+          <RefreshCw />
+        </span>
+        <div className="desktop-route-error-copy">
+          <p>页面恢复</p>
+          <h1 id="desktop-route-error-title">这一页暂时没有加载完成</h1>
+          <span>你的账号和已保存数据不会因此丢失。请先重试，仍未恢复时再重新加载应用。</span>
+        </div>
+        <div className="desktop-route-error-actions">
+          <button type="button" className="desktop-primary-command" onClick={reset}>
+            <RefreshCw aria-hidden="true" />
+            重新尝试
+          </button>
+          <button
+            type="button"
+            className="desktop-secondary-command"
+            onClick={() => window.location.reload()}
+          >
+            <RotateCcw aria-hidden="true" />
+            重新加载应用
+          </button>
+        </div>
       </div>
-    </main>
+    </section>
   );
 }

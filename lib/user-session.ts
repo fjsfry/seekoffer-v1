@@ -468,6 +468,10 @@ export async function verifySignupConfirmationCode(email: string, token: string)
   }
 }
 
+export async function sendPasswordResetEmail(email: string) {
+  await sendEmailLoginCode(email, { shouldCreateUser: false });
+}
+
 export async function sendEmailLoginCode(email: string, options: EmailLoginCodeOptions = {}) {
   const normalizedEmail = ensureEmailIdentifier(email);
   void options;

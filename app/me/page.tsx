@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   BookCheck,
   CalendarDays,
@@ -32,7 +33,6 @@ import { LoginRequiredCard } from '@/components/login-required-card';
 import { ManualProjectEntryCard } from '@/components/manual-project-entry-card';
 import { SiteShell } from '@/components/site-shell';
 import { cloudflareApiErrorMessage } from '@/lib/cloudflare-api';
-import { useApplicationList } from '@/hooks/use-application-list';
 import { useUserSessionState } from '@/hooks/use-user-session';
 import {
   deleteUserProject,
@@ -50,9 +50,10 @@ import {
 } from '@/lib/notice-display';
 import { buildNoticeDetailHref } from '@/lib/notice-links';
 import { matchesSchoolRange } from '@/lib/notice-taxonomy';
-import type { WorkbenchCustomTodo, WorkbenchMentorContact } from '@/lib/workbench-state';
-import { draftOwner } from '@/lib/workbench-draft';
-import { useWorkbenchDraft } from '@/hooks/use-workbench-draft';
+import {
+  type WorkbenchCustomTodo,
+  type WorkbenchMentorContact
+} from '@/lib/workbench-state';
 import {
   materialChecklistDefinitions,
   priorityOptions,
@@ -61,7 +62,10 @@ import {
   type UserProjectRecord
 } from '@/lib/application-model';
 import { resolveNoticeLogoSource } from '@/lib/school-mark-source';
-import { updateUserProfile, type UserProfile, type UserSession } from '@/lib/user-session';
+import { useApplicationList } from '@/hooks/use-application-list';
+import { useWorkbenchDraft } from '@/hooks/use-workbench-draft';
+import { draftOwner } from '@/lib/workbench-draft';
+import { updateUserProfile, type UserSession, type UserProfile } from '@/lib/user-session';
 
 const emptyProfile: UserProfile = {
   nickname: '',
@@ -72,6 +76,9 @@ const emptyProfile: UserProfile = {
   targetMajor: '',
   targetRegion: ''
 };
+
+const WebsiteFillAssistant = dynamic(() => import('@/components/website-fill-assistant'), { ssr: false });
+
 
 type WorkbenchTypeFilter = '全部' | '夏令营' | '预推免' | '正式推免' | '宣讲会' | '入营名单';
 type WorkbenchRangeFilter = '全部' | '985' | '211' | '双一流' | '其他';
@@ -422,30 +429,54 @@ function sortWorkbenchRows(rows: ApplicationRow[], sortBy: WorkbenchSortOption) 
 }
 
 export default function MePage() {
-  const { session, ready } = useUserSessionState();
+  const { session, ready, loggedIn } = useUserSessionState();
   const owner = draftOwner(session);
-  if (!ready || !owner || !session) {
-    return <SiteShell><LoginRequiredCard
-      title="别再用 Excel 追保研截止了"
-      description="登录后可以保存目标项目、管理申请状态、记录材料进度，并集中维护申请清单。"
-    /></SiteShell>;
+  if (!ready) {
+    return (
+      <SiteShell>
+        <LoginRequiredCard
+          title="别再用 Excel 追保研截止了"
+          description="免费创建申请表，保存目标院校、申请状态和材料进度。通知库、资源库和院校库仍可直接浏览。"
+        />
+      </SiteShell>
+    );
   }
-  return <AccountWorkspace key={JSON.stringify([owner, session.authSessionId])} owner={owner} session={session} />;
+
+  if (!loggedIn || !owner || !session) {
+    return (
+      <SiteShell>
+        <LoginRequiredCard
+          title="别再用 Excel 追保研截止了"
+          description="登录后可以保存目标项目、管理申请状态、记录材料进度，并集中维护申请清单。"
+        />
+      </SiteShell>
+    );
+  }
+
+  return <AccountWorkspace key={JSON.stringify([owner, session.authSubject, session.authSessionId])} session={session} owner={owner} />;
 }
 
 function AccountWorkspace({ owner, session }: { owner: string; session: UserSession }) {
-  const {
-    completedTodoIds, setCompletedTodoIds, customTodos, setCustomTodos, contacts, setContacts,
-    workbenchSyncStatus, workbenchSyncError, retrySync, storageError
-  } = useWorkbenchDraft(owner, session, normalizeContact);
+  const applicationList = useApplicationList(session.userId);
+  const { rows, loading: rowsLoading } = applicationList;
+  const draft = useWorkbenchDraft(owner, session, normalizeContact);
+  const { completedTodoIds, setCompletedTodoIds, customTodos, setCustomTodos, contacts, setContacts } = draft;
+  const [mutationError, setMutationError] = useState('');
+  const workbenchSyncError = mutationError || applicationList.status || draft.workbenchSyncError;
+  const workbenchSyncStatus = workbenchSyncError ? 'error' : draft.workbenchSyncStatus;
+  function retrySync() {
+    if (mutationError || applicationList.status) {
+      setMutationError('');
+      void applicationList.retry();
+    }
+    if (draft.workbenchSyncStatus === 'error') draft.retrySync();
+  }
   const sessionProfile = session?.profile || emptyProfile;
   const profileOwnerId = session?.userId || session?.email || session?.phone || 'guest';
   const [draftFormState, setDraftFormState] = useState<{ ownerId: string; value: UserProfile }>({
     ownerId: '',
     value: emptyProfile
   });
-  const { rows, status: applicationStatus, loading: rowsLoading, unavailable, retry: retryApplications } = useApplicationList(session.userId);
-  const unknownTotal = !rows.length && (rowsLoading || unavailable);
   const [saveMessageState, setSaveMessageState] = useState<{ ownerId: string; value: string }>({
     ownerId: '',
     value: ''
@@ -454,7 +485,6 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
     ownerId: '',
     value: true
   });
-  const [applicationError, setApplicationError] = useState('');
   const [deletingProjectId, setDeletingProjectId] = useState('');
   const [activeSection, setActiveSection] = useState<WorkbenchSection>('applications');
   const [applicationTypeFilter, setApplicationTypeFilter] = useState<WorkbenchTypeFilter>('全部');
@@ -604,7 +634,7 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
       updateUserProfile(form);
       setSaveMessage(synced ? '基本信息已保存并同步。' : '基本信息已保存。');
     } catch (error) {
-      setSaveMessage(cloudflareApiErrorMessage(error, '资料仍在编辑框中，请重试保存。'));
+      setSaveMessage(cloudflareApiErrorMessage(error));
       return;
     }
 
@@ -748,13 +778,13 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
 
     setDeletingProjectId(row.item.userProjectId);
     try {
-      setApplicationError('');
+      setMutationError('');
       await deleteUserProject(row.item.userProjectId);
       if (openChecklistId === row.item.userProjectId) {
         setOpenChecklistId('');
       }
     } catch (error) {
-      setApplicationError(cloudflareApiErrorMessage(error, '删除未完成，申请记录已保留。'));
+      setMutationError(cloudflareApiErrorMessage(error));
     } finally {
       setDeletingProjectId('');
     }
@@ -763,9 +793,9 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
   const baoYanCountdownDays = getAnnualCountdownDays(BAOYAN_DATE_MONTH, BAOYAN_DATE_DAY);
 
   async function handleRecordChange(userProjectId: string, patch: Partial<UserProjectRecord>) {
-    setApplicationError('');
+    setMutationError('');
     try { await updateUserProject(userProjectId, patch); }
-    catch (error) { setApplicationError(cloudflareApiErrorMessage(error, '修改未能同步，请检查后重试。')); }
+    catch (error) { setMutationError(cloudflareApiErrorMessage(error)); }
   }
 
   async function handleToggleChecklist(userProjectId: string, field: MaterialChecklistKey, currentValue: boolean) {
@@ -774,25 +804,12 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
 
   return (
     <SiteShell>
-      {storageError && <p role="alert" className="text-sm text-amber-800">无法写入本机日程和联系人草稿，请先确认云端同步状态再关闭页面。</p>}
-      {applicationError && <p role="alert" className="text-sm text-rose-700">{applicationError}</p>}
       <section className="page-hero grid gap-6 px-6 py-7 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-center lg:px-8">
         <div>
           <h1 className="text-4xl font-semibold tracking-tight text-ink md:text-5xl">申请工作台</h1>
           <p className="mt-4 text-base leading-8 text-slate-600">
             集中管理申请清单、日程和导师联系，把每个目标项目推进到下一步。
           </p>
-          {applicationStatus && (
-            <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-amber-800">
-              <span>{applicationStatus}</span>
-              <button type="button" aria-label="重新同步申请清单" disabled={rowsLoading}
-                onClick={() => void retryApplications()}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-60">
-                <RefreshCw className={`h-3.5 w-3.5 ${rowsLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-                重新同步
-              </button>
-            </div>
-          )}
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500" role="status" aria-live="polite">
             <span className={`h-2 w-2 rounded-full ${workbenchSyncStatus === 'error' ? 'bg-rose-500' : workbenchSyncStatus === 'syncing' ? 'animate-pulse bg-amber-400' : 'bg-emerald-500'}`} />
             {workbenchSyncStatus === 'syncing'
@@ -801,7 +818,7 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
                 ? workbenchSyncError
                 : workbenchSyncStatus === 'synced'
                   ? '日程和联系人已同步'
-                  : storageError ? '当前修改仅在本页可用' : '当前修改保存在本机'}
+                  : '当前修改保存在本机'}
             {workbenchSyncStatus === 'error' && (
               <button type="button" onClick={retrySync} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-teal-700 hover:bg-teal-50" aria-label="重新同步日程和联系人">
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />重新同步
@@ -812,8 +829,8 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
 
         <div className="mx-auto grid w-full max-w-[520px] grid-cols-1 gap-3 sm:grid-cols-3 lg:mx-0 lg:justify-self-center">
           {[
-            { label: '申请项目', value: unknownTotal ? '—' : stats.total.toString(), icon: ClipboardList },
-            { label: '待补材料', value: unknownTotal ? '—' : stats.materialPending.toString(), icon: BookCheck },
+            { label: '申请项目', value: rowsLoading ? '—' : stats.total.toString(), icon: ClipboardList },
+            { label: '待补材料', value: rowsLoading ? '—' : stats.materialPending.toString(), icon: BookCheck },
             { label: '保研倒计时', value: `${baoYanCountdownDays}天`, hint: '距 9.22', icon: CalendarDays, featured: true }
           ].map((item) => {
             const Icon = item.icon;
@@ -852,7 +869,7 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
         <section className="product-card rounded-[30px] p-3">
           <div className="grid gap-2 sm:grid-cols-3" role="tablist" aria-label="工作台视图">
             {[
-              { id: 'applications' as const, label: '申请清单', detail: unknownTotal ? '待确认' : `${stats.total} 个项目`, icon: ClipboardList },
+              { id: 'applications' as const, label: '申请清单', detail: `${stats.total} 个项目`, icon: ClipboardList },
               { id: 'schedule' as const, label: '我的日程', detail: `${filteredScheduleItems.length} 条日程`, icon: CalendarDays },
               { id: 'contacts' as const, label: '我的联系', detail: `${contactSummary.total} 位联系人`, icon: ListChecks }
             ].map((item) => {
@@ -968,7 +985,7 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                 <div>
                   <h2 className="text-xl font-semibold text-ink">申请进度</h2>
-                  <p className="mt-1 text-sm text-slate-500">{unknownTotal ? '申请数量待确认' : `当前筛选出 ${filteredApplicationRows.length} 个项目`}</p>
+                  <p className="mt-1 text-sm text-slate-500">当前筛选出 {filteredApplicationRows.length} 个项目，所有状态、优先级和材料清单都在这里维护。</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {[
@@ -1002,13 +1019,25 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
                 </div>
               </details>
 
+              {session && session.authProvider !== 'anonymous' && !rowsLoading ? (
+                <WebsiteFillAssistant
+                  key={JSON.stringify([session.userId, session.authSessionId])}
+                  session={session}
+                  applications={applicationPreview.map(({ item, project }) => ({
+                    id: item.userProjectId,
+                    owner: item.userId,
+                    title: normalizeNoticeTitle(project.projectName, 100),
+                    school: getDisplaySchoolName(project.schoolName),
+                    department: getDisplayNoticeDepartment(project)
+                  }))}
+                />
+              ) : null}
+
               <div className="mt-5 grid gap-3">
-                {rowsLoading && !rows.length ? (
+                {rowsLoading ? (
                   [0, 1, 2].map((item) => (
                     <div key={item} className="h-44 animate-pulse rounded-[24px] border border-slate-100 bg-slate-50" />
                   ))
-                ) : unavailable ? (
-                  <p className="py-8 text-center text-sm text-slate-600">尚未取得云端清单，项目数量待确认。</p>
                 ) : applicationPreview.length ? (
                   applicationPreview.map((row) => (
                     <ApplicationProgressCard
@@ -1050,7 +1079,7 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
 
               {filteredApplicationRows.length ? (
                 <div className="mt-5 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                  共 {filteredApplicationRows.length} 个项目。{session.authProvider === 'anonymous' ? '试用数据仅保存在本机。' : null}
+                  共 {filteredApplicationRows.length} 个项目。状态、优先级、材料清单和备注修改后会自动同步到你的工作区。
                 </div>
               ) : null}
             </section>

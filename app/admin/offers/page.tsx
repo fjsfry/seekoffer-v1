@@ -9,6 +9,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { AdminShell } from '@/components/admin-shell';
 import {
   AdminActionBanner,
   AdminButton,
@@ -211,7 +212,10 @@ export default function AdminOffersPage() {
   const isError = /失败|无法|异常/.test(message);
 
   return (
-    <>
+    <AdminShell
+      title="Offer 圈管理"
+      description="统一审核 Offer 动态与社区讨论，重点检查隐私、广告引流、真实性和交流质量。"
+    >
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {metricCards.map((metric, index) => (
           <AdminMetricCard key={metric.label} metric={metric} icon={metricIcons[index]} />
@@ -486,7 +490,7 @@ export default function AdminOffersPage() {
           </div>
         </AdminPanel>
       </div>
-    </>
+    </AdminShell>
   );
 }
 

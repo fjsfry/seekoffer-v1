@@ -7,13 +7,15 @@ import { BookOpen, Building2, Crown, Heart, House, Menu, MonitorDown, Newspaper,
 import { SeekofferLogo } from './seekoffer-logo';
 import { UserSessionEntry } from './user-session-entry';
 
-import pages from '@/lib/site-pages.json';
-
-const icons: Record<string, typeof House> = {
-  '/': House, '/notices': Newspaper, '/competitions': Trophy, '/colleges': Building2,
-  '/resources': BookOpen, '/offers': Heart, '/pro': Crown
-};
-const navItems = pages.navigation.map(item => ({ ...item, icon: icons[item.href] ?? BookOpen }));
+const navItems = [
+  { href: '/', label: '首页', icon: House },
+  { href: '/notices', label: '通知库', icon: Newspaper },
+  { href: '/competitions', label: '竞赛库', icon: Trophy },
+  { href: '/colleges', label: '院校库', icon: Building2 },
+  { href: '/resources', label: '资源库', icon: BookOpen },
+  { href: '/offers', label: 'Offer 圈', icon: Heart },
+  { href: '/pro', label: 'Pro', icon: Crown }
+];
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -57,7 +59,7 @@ export function SiteHeader() {
   }, [mobileOpen]);
 
   return (
-    <header ref={headerRef} data-site-header className="sticky top-0 z-40 -mx-4 border-b border-slate-200/70 bg-white/95 px-4 py-2.5 shadow-[0_10px_30px_rgba(18,32,38,0.04)] backdrop-blur-2xl sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+    <header ref={headerRef} className="sticky top-0 z-40 -mx-4 border-b border-slate-200/70 bg-white/95 px-4 py-2.5 shadow-[0_10px_30px_rgba(18,32,38,0.04)] backdrop-blur-2xl sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
       <div className="mx-auto max-w-[1500px]">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 min-[1440px]:grid-cols-[auto_minmax(0,1fr)_auto]">
           <div className="min-w-0 lg:col-start-1 lg:row-start-1">

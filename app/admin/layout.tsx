@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { AdminArea } from '@/components/admin-shell';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = {
@@ -14,5 +13,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  return <AdminArea>{children}</AdminArea>;
+  return children;
 }

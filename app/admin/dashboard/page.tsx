@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AdminShell } from '@/components/admin-shell';
 import {
   AdminMiniBars,
   AdminPanel,
@@ -22,8 +23,6 @@ import {
   adminClassNames
 } from '@/components/admin-ui';
 import type { AdminFeedbackRow, AdminNoticeRow, AdminOfferRow, TrendPoint } from '@/lib/admin-data';
-import { useAdminContext } from '@/components/admin-shell';
-import { adminCan, canVisitAdminRoute } from '@/lib/admin-policy';
 import { getAdminErrorMessage, invokeAdminApi } from '@/lib/admin-api';
 import { formatBeijingDateTime } from '@/lib/admin-time';
 import { formatMetric as formatNumber, isStatisticsFresh } from '@/lib/admin-statistics';
@@ -77,20 +76,7 @@ const emptyDownloads: AdminDownloadPayload = {
   checkedAt: null
 };
 
-type DashboardData = {
-  overview: { metrics: AdminOverviewMetrics; trends: TrendPoint[]; generatedAt: string } | null;
-  analytics: AdminAnalyticsPayload | null;
-  notices: { notices: NoticeApiRow[] } | null;
-  offers: { offers: OfferApiRow[] } | null;
-  feedback: { feedback: FeedbackApiRow[] } | null;
-  downloads: AdminDownloadPayload | null;
-  unavailable?: string[];
-};
-
 export default function AdminDashboardPage() {
-  const { session, updateSummary } = useAdminContext();
-  const canReview = adminCan(session.role, 'content');
-  const canManage = adminCan(session.role, 'users');
   const [overviewMetrics, setOverviewMetrics] = useState<AdminOverviewMetrics>(emptyOverview);
   const [analytics, setAnalytics] = useState<AdminAnalyticsPayload>(emptyAnalytics);
   const [downloads, setDownloads] = useState<AdminDownloadPayload>(emptyDownloads);
@@ -106,30 +92,42 @@ export default function AdminDashboardPage() {
   const [listReady, setListReady] = useState({ notices: false, offers: false, feedback: false });
   const inFlight = useRef(false);
 
-  const loadDashboard = useCallback(async () => {
+  async function loadDashboard() {
     if (inFlight.current) return;
     inFlight.current = true;
     setLoading(true);
     try {
-      const data = await invokeAdminApi<DashboardData>({ resource: 'dashboard', action: 'snapshot' });
-      if (data.overview) {
-        const { metrics, generatedAt, trends } = data.overview;
-        updateSummary(metrics);
-        setOverviewMetrics(metrics);
-        setOverviewGeneratedAt(generatedAt);
+      const [overview, analyticsData, notices, offers, feedback, downloadsData] = await Promise.allSettled([
+        invokeAdminApi<{ metrics: AdminOverviewMetrics; trends: TrendPoint[]; generatedAt: string }>({ resource: 'overview', action: 'get' }),
+        invokeAdminApi<AdminAnalyticsPayload>({ resource: 'analytics', action: 'overview' }),
+        invokeAdminApi<{ notices: NoticeApiRow[] }>({
+          resource: 'notices',
+          action: 'list',
+          page: 1,
+          pageSize: 5,
+          filters: { status: 'pending' },
+          sort: 'updated_desc'
+        }),
+        invokeAdminApi<{ offers: OfferApiRow[] }>({ resource: 'offers', action: 'list', page: 1, pageSize: 20 }),
+        invokeAdminApi<{ feedback: FeedbackApiRow[] }>({ resource: 'feedback', action: 'list', page: 1, pageSize: 5 }),
+        invokeAdminApi<AdminDownloadPayload>({ resource: 'download_monitor', action: 'snapshot', page: 1, pageSize: 10, filters: { windowDays: 30 } })
+      ]);
+
+      if (overview.status === 'fulfilled') {
+        setOverviewMetrics(overview.value.metrics);
+        setOverviewGeneratedAt(overview.value.generatedAt);
         setHasOverview(true);
-        setTrends(trends?.length ? trends : buildEmptyTrends());
+        setTrends(overview.value.trends?.length ? overview.value.trends : buildEmptyTrends());
       }
-      setAnalytics(data.analytics ?? { ...emptyAnalytics, reason: '访问统计暂时无法更新。' });
-      if (canReview && data.notices) setPendingNotices(data.notices.notices.map(mapNoticeApiRow));
-      if (canReview && data.offers) {
-        setPendingOffers(data.offers.offers.filter(item => item.review_status === 'pending' || item.reports_count > 0)
-          .slice(0, 5).map(mapOfferApiRow));
-      }
-      if (canManage && data.feedback) setLatestFeedback(data.feedback.feedback.map(mapFeedbackApiRow));
-      setDownloads(data.downloads && isStatisticsFresh(data.downloads.checkedAt, 60) ? data.downloads : emptyDownloads);
-      setListReady({ notices: !!data.notices, offers: !!data.offers, feedback: !!data.feedback });
-      setDataError(data.unavailable?.length ? '部分数据暂未更新，已保留上次成功记录。' : '');
+      if (analyticsData.status === 'fulfilled') setAnalytics(analyticsData.value);
+      else setAnalytics(current => ({ ...current, available: false, reason: '访问统计暂时无法更新。' }));
+      if (notices.status === 'fulfilled') setPendingNotices(notices.value.notices.map(mapNoticeApiRow));
+      if (offers.status === 'fulfilled') setPendingOffers(offers.value.offers.filter((item) => item.review_status === 'pending' || item.reports_count > 0).slice(0, 5).map(mapOfferApiRow));
+      if (feedback.status === 'fulfilled') setLatestFeedback(feedback.value.feedback.map(mapFeedbackApiRow));
+      if (downloadsData.status === 'fulfilled') setDownloads(downloadsData.value);
+      setListReady({ notices: notices.status === 'fulfilled', offers: offers.status === 'fulfilled', feedback: feedback.status === 'fulfilled' });
+      const failure = [overview, analyticsData, notices, offers, feedback, downloadsData].find(result => result.status === 'rejected');
+      setDataError(failure?.status === 'rejected' ? getAdminErrorMessage(failure.reason, '部分数据暂未更新，已保留上次成功记录。') : '');
       setMessage('');
     } catch (error) {
       const errorMessage = getAdminErrorMessage(error, '数据暂时无法更新，请稍后重试。');
@@ -138,7 +136,7 @@ export default function AdminDashboardPage() {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [canReview, canManage, updateSummary]);
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -152,7 +150,7 @@ export default function AdminDashboardPage() {
       window.clearTimeout(timer);
       window.clearInterval(interval);
     };
-  }, [loadDashboard]);
+  }, []);
 
   const maxNotices = Math.max(...trends.map((item) => item.notices), 1);
   const maxOffers = Math.max(...trends.map((item) => item.offers), 1);
@@ -161,8 +159,7 @@ export default function AdminDashboardPage() {
   const dataHealthy = !dataError && overviewFresh && analyticsReady && !analytics.coverage?.budgetReached;
   const formatOverview = (value: number) => formatNumber(hasOverview ? value : null);
   const formatAnalytics = (value: number | null) => formatNumber(analyticsReady ? value : null);
-  const pendingTotal = (canReview ? overviewMetrics.pendingNotices + overviewMetrics.pendingOffers : 0) +
-    (canManage ? overviewMetrics.pendingFeedback : 0);
+  const pendingTotal = overviewMetrics.pendingNotices + overviewMetrics.pendingOffers + overviewMetrics.pendingFeedback;
   const recentRegistrations = trends.reduce((total, item) => total + item.users, 0);
   const normalAccountRate = overviewMetrics.totalUsers > 0
     ? Math.min((overviewMetrics.normalUsers / overviewMetrics.totalUsers) * 100, 100)
@@ -171,11 +168,11 @@ export default function AdminDashboardPage() {
     { href: '/admin/notices', label: '待审核通知', value: overviewMetrics.pendingNotices, hint: '确认后进入通知库', icon: Bell, tone: 'bg-amber-50 text-amber-700' },
     { href: '/admin/offers', label: '待审核 Offer', value: overviewMetrics.pendingOffers, hint: '核验投稿真实性', icon: ClipboardList, tone: 'bg-violet-50 text-violet-700' },
     { href: '/admin/feedback', label: '待处理举报', value: overviewMetrics.pendingFeedback, hint: '优先处理用户风险', icon: ShieldAlert, tone: 'bg-rose-50 text-rose-700' }
-  ].filter(item => canVisitAdminRoute(session.role, item.href));
+  ];
   const secondaryMetrics = [
     {
       href: '/admin/dashboard',
-      label: '今日访客',
+      label: '今日访客（已采集）',
       value: formatAnalytics(analytics.metrics.todayVisitors),
       hint: `近 6 分钟访问 ${formatAnalytics(analytics.metrics.onlineVisitors)}`,
       icon: Activity,
@@ -198,7 +195,7 @@ export default function AdminDashboardPage() {
       tone: 'bg-violet-50 text-violet-700'
     },
     {
-      href: pendingTotal > 0 ? (overviewMetrics.pendingNotices ? '/admin/notices' : overviewMetrics.pendingOffers ? '/admin/offers' : '/admin/feedback') : '/admin/dashboard',
+      href: pendingTotal > 0 ? '/admin/notices' : '/admin/settings',
       label: '待处理事项',
       value: formatOverview(pendingTotal),
       hint: pendingTotal > 0 ? '通知、Offer 与反馈' : '当前无积压',
@@ -207,13 +204,13 @@ export default function AdminDashboardPage() {
     },
     {
       href: '/admin/downloads',
-      label: '今日下载点击',
+      label: '今日桌面下载',
       value: formatNumber(downloads.metrics.today),
       hint: `累计 ${formatNumber(downloads.metrics.total)}`,
       icon: Download,
       tone: 'bg-cyan-50 text-cyan-700'
     }
-  ].filter(item => canVisitAdminRoute(session.role, item.href));
+  ];
   function exportDashboardSnapshot() {
     const payload = {
       exportedAt: new Date().toISOString(),
@@ -234,7 +231,7 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <>
+    <AdminShell title="数据概览" description="聚焦用户增长、内容质量与今日待办，快速判断下一步。">
       <div className="space-y-5">
         <section className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-[0_8px_28px_rgba(15,23,42,0.035)] xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 items-start gap-3">
@@ -356,7 +353,7 @@ export default function AdminDashboardPage() {
           </article>
         </section>
 
-        <section className="grid grid-cols-[repeat(auto-fit,minmax(min(190px,100%),1fr))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_8px_28px_rgba(15,23,42,0.035)]">
+        <section className="grid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_8px_28px_rgba(15,23,42,0.035)] sm:grid-cols-2 xl:grid-cols-5">
           {secondaryMetrics.map((item, index) => {
             const MetricIcon = item.icon;
             return (
@@ -364,7 +361,7 @@ export default function AdminDashboardPage() {
                 key={item.label}
                 href={item.href}
                 className={adminClassNames(
-                  'group flex min-w-0 items-center gap-2 px-3 py-4 transition hover:bg-slate-50',
+                  'group flex min-w-0 items-center gap-4 px-5 py-4 transition hover:bg-slate-50',
                   index > 0 && 'border-t border-slate-100 sm:border-l sm:border-t-0',
                   index === 2 && 'sm:border-t xl:border-t-0'
                 )}
@@ -382,7 +379,7 @@ export default function AdminDashboardPage() {
           })}
         </section>
 
-        <section className={canReview ? "grid gap-5 2xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.75fr)]" : "grid gap-5"}>
+        <section className="grid gap-5 2xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.75fr)]">
           <AdminPanel
             title="用户增长"
             description="近 7 日注册用户变化，用于判断增长节奏与转化表现。"
@@ -396,7 +393,7 @@ export default function AdminDashboardPage() {
             </div>
           </AdminPanel>
 
-          {canReview && <AdminPanel
+          <AdminPanel
             title="优先处理"
             description="影响公开内容和用户体验的事项会优先出现在这里。"
             action={<span className={adminClassNames('rounded-md px-3 py-1 text-xs font-semibold', pendingTotal > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>{!hasOverview ? '待获取' : pendingTotal > 0 ? `共 ${formatNumber(pendingTotal)} 项` : '已清空'}</span>}
@@ -421,7 +418,7 @@ export default function AdminDashboardPage() {
                 进入审核工作台 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
-          </AdminPanel>}
+          </AdminPanel>
         </section>
 
         <section>
@@ -470,7 +467,7 @@ export default function AdminDashboardPage() {
         </section>
 
         <section className="grid gap-5 2xl:grid-cols-3">
-          {canReview && <DashboardTable
+          <DashboardTable
             title="待审核通知"
             available={listReady.notices}
             href="/admin/notices"
@@ -483,9 +480,9 @@ export default function AdminDashboardPage() {
               <AdminStatusBadge key={`${item.id}-status`} status={item.status} />
             ])}
             total={hasOverview ? overviewMetrics.pendingNotices : null}
-          />}
+          />
 
-          {canReview && <DashboardTable
+          <DashboardTable
             title="待审核 Offer"
             available={listReady.offers}
             href="/admin/offers"
@@ -498,9 +495,9 @@ export default function AdminDashboardPage() {
               <AdminStatusBadge key={`${item.id}-status`} status={item.status} />
             ])}
             total={hasOverview ? overviewMetrics.pendingOffers : null}
-          />}
+          />
 
-          {canManage && <DashboardTable
+          <DashboardTable
             title="最新反馈与举报"
             available={listReady.feedback}
             href="/admin/feedback"
@@ -512,10 +509,10 @@ export default function AdminDashboardPage() {
               <AdminStatusBadge key={`${item.id}-status`} status={item.status} />
             ])}
             total={hasOverview ? overviewMetrics.totalFeedback : null}
-          />}
+          />
         </section>
       </div>
-    </>
+    </AdminShell>
   );
 }
 

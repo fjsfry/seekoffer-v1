@@ -114,14 +114,14 @@ describe('public desktop download experience', () => {
     expect(downloadActionSource).not.toContain('查看安全说明');
     expect(downloadPageSource).not.toContain('GitHub');
     expect(downloadActionSource).not.toContain('GitHub');
-    expect(downloadPageSource).toContain('/desktop/seekoffer-workbench-download.png');
+    expect(downloadPageSource).toContain('/desktop/seekoffer-workbench-download-v0.2.22.png');
     expect(downloadActionSource).toContain("href={PUBLISHED_DESKTOP_RELEASE.installerUrl}");
     expect(downloadActionSource).toContain('继续使用网页版');
     expect(downloadActionSource).toContain("platform === 'windows'");
     expect(downloadActionSource).toContain('复制到 Windows 电脑打开');
     expect(downloadActionSource).toContain('PUBLISHED_DESKTOP_RELEASE.pageUrl');
     expect(
-      statSync(resolve(root, 'public/desktop/seekoffer-workbench-download.png')).size
+      statSync(resolve(root, 'public/desktop/seekoffer-workbench-download-v0.2.22.png')).size
     ).toBeGreaterThan(100_000);
   });
 

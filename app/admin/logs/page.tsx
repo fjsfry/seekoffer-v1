@@ -1,5 +1,3 @@
-import { AdminOperations } from '@/components/admin-operations';
+import AdminOperationsPage from '../crawlers/page';
 
-export default function Page() {
-  return <AdminOperations activeSection="logs" />;
-}
+export default AdminOperationsPage;

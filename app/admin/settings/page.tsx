@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AdminActionBanner, AdminButton, AdminPanel, adminClassNames } from '@/components/admin-ui';
+import { AdminShell } from '@/components/admin-shell';
 import { getAdminErrorMessage, invokeAdminApi } from '@/lib/admin-api';
 
 type AdminSettingKey =
@@ -153,7 +154,7 @@ export default function AdminSettingsPage() {
   }
 
   return (
-    <>
+    <AdminShell title="系统设置" description="管理审核开关、风险提醒和日志策略。">
       <div className="space-y-6">
 
         {message ? (
@@ -218,7 +219,7 @@ export default function AdminSettingsPage() {
           </div>
         </AdminPanel>
       </div>
-    </>
+    </AdminShell>
   );
 }
 

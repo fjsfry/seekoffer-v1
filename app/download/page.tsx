@@ -325,7 +325,7 @@ function DesktopWorkbenchPreview() {
     <div className="relative mx-auto w-full max-w-[690px] lg:mx-0">
       <figure className="relative overflow-hidden rounded-[26px] border border-white/90 bg-white p-2 shadow-[0_28px_80px_rgba(18,32,38,0.16)] sm:p-3">
         <Image
-          src="/desktop/seekoffer-workbench-download.png"
+          src="/desktop/seekoffer-workbench-download-v0.2.22.png"
           alt="寻鹿桌面端全部申请工作台，展示申请状态、截止时间、下一步动作与材料进度"
           width={1668}
           height={900}

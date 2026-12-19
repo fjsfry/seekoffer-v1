@@ -143,7 +143,7 @@ export function ResourceProductDetail({ slug }: { slug: string }) {
               aria-selected={activeSection === section.id} tabIndex={activeSection === section.id ? 0 : -1}
               onClick={() => selectSection(section.id)}>{section.label}</button>)}
           </div>
-          <div className={s.navPurchase}><strong>{priceLabel}</strong><button className={s.buyButton} disabled={!canPurchase} onClick={openCheckout}>{buyLabel}</button></div>
+          <div className={s.navPurchase}><strong>{priceLabel}</strong><button className={s.buyButton} disabled={!canPurchase} onClick={openCheckout}>立即购买</button></div>
         </div>
 
         <section id="product-details" role="tabpanel" aria-labelledby="tab-product-details" hidden={activeSection !== 'product-details'} className={s.detailSection}>

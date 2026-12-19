@@ -56,7 +56,8 @@ export async function siteRequest<T>(
 ): Promise<T> {
   init.signal?.throwIfAborted();
   const origin = cloudflareApiOrigin();
-  if (!path.startsWith('/v1/') || new URL(path, origin).origin !== origin) {
+  if (path !== '/health' && !path.startsWith('/v1/')) { throw new CloudflareApiError(400, 'API_PATH_INVALID'); }
+  if (new URL(path, origin).origin !== origin) {
     throw new CloudflareApiError(400, 'API_PATH_INVALID');
   }
   const headers = new Headers(init.headers);
@@ -96,4 +97,8 @@ export async function siteRequest<T>(
     if (error instanceof TypeError) throw new CloudflareApiError(0, 'NETWORK_UNAVAILABLE', requestId);
     throw error;
   }
+}
+
+export async function cloudflareHealth<T>(signal?: AbortSignal) {
+  return siteRequest<T>('/health', { signal, cache: 'no-store' }, response => response.json());
 }

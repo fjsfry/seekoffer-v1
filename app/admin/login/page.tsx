@@ -6,28 +6,33 @@ import { BarChart3, Bell, ClipboardCheck, LoaderCircle, LockKeyhole, ShieldCheck
 import { getAdminErrorMessage } from '@/lib/admin-api';
 import { refreshAdminSession, signInAdmin } from '@/lib/admin-session';
 
-import { adminReturnPath } from '@/lib/admin-policy';
-import { useUserSessionState } from '@/hooks/use-user-session';
+function getSafeAdminNextPath() {
+  if (typeof window === 'undefined') {
+    return '/admin/dashboard';
+  }
 
-function getSafeAdminNextPath(role: string) {
-  return adminReturnPath(new URLSearchParams(window.location.search).get('next'), role);
+  const next = new URLSearchParams(window.location.search).get('next') || '';
+
+  if (next.startsWith('/admin') && !next.startsWith('/admin/login')) {
+    return next;
+  }
+
+  return '/admin/dashboard';
 }
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { ready, isMember } = useUserSessionState();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!ready || !isMember || pending) return;
     let disposed = false;
 
     refreshAdminSession().then((session) => {
       if (!disposed && session) {
-        router.replace(getSafeAdminNextPath(session.role));
+        router.replace(getSafeAdminNextPath());
       }
     }).catch((sessionError) => {
       if (!disposed) setError(getAdminErrorMessage(sessionError, '暂时无法验证登录状态，请重试。'));
@@ -36,7 +41,7 @@ export default function AdminLoginPage() {
     return () => {
       disposed = true;
     };
-  }, [router, ready, isMember, pending]);
+  }, [router]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,8 +51,8 @@ export default function AdminLoginPage() {
     setError('');
 
     try {
-      const session = await signInAdmin(email, password);
-      router.replace(getSafeAdminNextPath(session.role));
+      await signInAdmin(email, password);
+      router.push(getSafeAdminNextPath());
     } catch (loginError) {
       setError(getAdminErrorMessage(loginError, '后台登录失败，请稍后重试。'));
     } finally {
@@ -58,14 +63,14 @@ export default function AdminLoginPage() {
   return (
     <main className="min-h-screen bg-[#f4f7f6] px-4 py-8">
       <div className="mx-auto grid min-h-[calc(100vh-64px)] max-w-[1080px] items-center gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <section className="hidden lg:block rounded-2xl border border-slate-200/80 bg-white p-8 shadow-[0_20px_58px_rgba(15,23,42,0.07)] lg:p-10">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-8 shadow-[0_20px_58px_rgba(15,23,42,0.07)] lg:p-10">
           <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-teal-700">
             <ShieldCheck className="h-4 w-4" />
             Seekoffer 运营平台
           </div>
-          <p className="mt-6 max-w-2xl text-3xl font-semibold tracking-tight text-slate-950 lg:text-4xl">
+          <h1 className="mt-6 max-w-2xl text-3xl font-semibold tracking-tight text-slate-950 lg:text-4xl">
             让运营数据、内容审核和风险处理保持清晰。
-          </p>
+          </h1>
           <div className="mt-8 grid gap-4 md:grid-cols-2">
             {[
               [BarChart3, '增长与访问'],
@@ -86,7 +91,7 @@ export default function AdminLoginPage() {
             <LockKeyhole className="h-4 w-4" />
             后台登录
           </div>
-          <h1 className="mt-4 text-2xl font-semibold text-slate-950">进入运营工作台</h1>
+          <h2 className="mt-4 text-2xl font-semibold text-slate-950">进入运营工作台</h2>
           <form onSubmit={handleSubmit} className="mt-6 grid gap-4">
             <label className="grid gap-2">
               <span className="text-sm font-semibold text-slate-800">管理员邮箱</span>
@@ -122,7 +127,7 @@ export default function AdminLoginPage() {
             </button>
           </form>
 
-          {error ? <div role="alert" className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">{error}</div> : null}
+          {error ? <div className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">{error}</div> : null}
         </section>
       </div>
     </main>

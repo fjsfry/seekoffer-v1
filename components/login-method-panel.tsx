@@ -145,6 +145,7 @@ export function LoginMethodPanel({
     | 'register'
     | 'resend-signup'
     | 'verify-signup'
+    | 'reset-password'
     | 'send-code'
     | 'verify-code'
   >('');
@@ -388,13 +389,27 @@ export function LoginMethodPanel({
     }
   }
 
-  function handlePasswordReset() {
-    if (pending) return;
-    setActiveView('otp');
-    setPassword('');
-    setShowPassword(false);
-    resetFeedback();
-    if (!resendIn) void handleSendCode();
+  async function handlePasswordReset() {
+    const email = validateAccount({ emailOnly: true });
+    if (!email) {
+      return;
+    }
+
+    // The supported recovery factor is the same verified email code used by
+    // the existing OTP tab. Do not claim a password reset link was issued.
+    if (resendIn > 0) {
+      setActiveView('otp');
+      return;
+    }
+    const sent = await runTask('reset-password', () => sendEmailLoginCode(email, { shouldCreateUser: false }), {
+      closeOnSuccess: false,
+      successMessage: '登录验证码已发送，请查看邮箱里的 6 位数字。'
+    });
+    if (sent !== null) {
+      setOtpSent(true);
+      setResendIn(60);
+      setActiveView('otp');
+    }
   }
 
   async function handleSendCode() {
@@ -668,7 +683,7 @@ export function LoginMethodPanel({
                       onClick={() => void handlePasswordReset()}
                       disabled={Boolean(pending)}
                     >
-                      {pending === 'send-code' ? '正在发送…' : '忘记密码？用验证码登录'}
+                      {pending === 'reset-password' ? '正在发送…' : '忘记密码？'}
                     </button>
                   </div>
                 )}
@@ -952,12 +967,8 @@ export function LoginMethodPanel({
                 inputMode={AUTH_ENABLE_PHONE ? 'text' : 'email'}
                 autoComplete="email"
                 value={account}
-                disabled={!!pending}
                 onChange={(event) => {
                   setAccount(event.target.value);
-                  setOtpCode('');
-                  setOtpSent(false);
-                  setResendIn(0);
                   resetFeedback();
                   resetSignupChallenge();
                 }}
@@ -1030,11 +1041,11 @@ export function LoginMethodPanel({
                       <button
                         type="button"
                         onClick={() => void handlePasswordReset()}
-                        disabled={!!pending}
+                        disabled={pending === 'reset-password'}
                         className="inline-flex items-center gap-1 font-semibold text-brand transition hover:text-brand-deep disabled:text-slate-400"
                       >
-                        {pending === 'send-code' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
-                        {pending === 'send-code' ? '发送中...' : '忘记密码？用验证码登录'}
+                        {pending === 'reset-password' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
+                        {pending === 'reset-password' ? '发送中...' : '忘记密码？'}
                       </button>
                     </div>
                   )}
@@ -1125,12 +1136,12 @@ export function LoginMethodPanel({
 
         <div className="mt-5 min-h-12">
           {message ? (
-            <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-700">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-700">
               {message}
             </div>
           ) : null}
           {error ? (
-            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700">
               {error}
             </div>
           ) : null}

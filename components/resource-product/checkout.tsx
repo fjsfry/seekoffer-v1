@@ -161,21 +161,9 @@ export default function ProductCheckout({
 
   const checkoutPanel = (
     <section className={s.checkoutBody}>
-      {catalogNotice ? (
-        <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
-          {catalogNotice}
-        </div>
-      ) : null}
-      {error ? (
-        <div className="mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700" role="alert">
-          {error}
-        </div>
-      ) : null}
-      {notice ? (
-        <div className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800" role="status">
-          {notice}
-        </div>
-      ) : null}
+      {catalogNotice ? <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">{catalogNotice}</div> : null}
+      {error ? <div className="mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700" role="alert">{error}</div> : null}
+      {notice ? <div className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800" role="status">{notice}</div> : null}
 
       {!hasOrder ? (
         pricePending ? (
@@ -183,124 +171,45 @@ export default function ProductCheckout({
             商品价格和正式文件清单确认后，这里会开启站内支付与下载交付。
           </div>
         ) : (
-          <form className="mt-6 space-y-4" onSubmit={submitCheckout}>
-            <label className="block">
-              <span className="text-sm font-semibold text-slate-700">接收订单的邮箱</span>
-              <input
-                value={contactValue}
-                onChange={(event) => setContactValue(event.target.value)}
-                type="email"
-                autoComplete="email"
-                required
-                placeholder="you@example.com"
-                className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-brand/40 focus:ring-4 focus:ring-brand/10"
-              />
-              <span className="mt-2 block text-xs leading-5 text-slate-400">
-                用于接收订单通知和售后联系，购买过程在 Seekoffer 内完成。
-              </span>
-            </label>
-            <fieldset>
-              <legend className="text-sm font-semibold text-slate-700">支付方式</legend>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ['wx', '微信支付'],
-                    ['alipay', '支付宝']
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={payMethod === value}
-                    onClick={() => setPayMethod(value)}
-                    className={`rounded-2xl border px-3 py-3 text-sm font-semibold transition ${payMethod === value ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/10' : 'border-slate-200 bg-white text-slate-600 hover:border-brand/30'}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <label className="flex items-start gap-2 text-xs leading-5 text-slate-500">
-              <input type="checkbox" required className="mt-1 accent-brand" />
-              <span>我已了解数字资料的使用范围，并同意订单信息用于支付确认和资源交付。</span>
-            </label>
-            <button
-              type="submit"
-              disabled={busy || catalogLoading || Boolean(catalogNotice)}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:-translate-y-0.5 hover:bg-brand-deep disabled:cursor-wait disabled:opacity-60"
-            >
-              {busy ? '正在准备订单…' : `购买并继续 · ${formatCny(product.amountCents)}`}
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </form>
+        <form className="mt-6 space-y-4" onSubmit={submitCheckout}>
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">接收订单的邮箱</span>
+            <input value={contactValue} onChange={event => setContactValue(event.target.value)} type="email" autoComplete="email" required placeholder="you@example.com" className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-brand/40 focus:ring-4 focus:ring-brand/10" />
+            <span className="mt-2 block text-xs leading-5 text-slate-400">用于接收订单通知和售后联系，购买过程在 Seekoffer 内完成。</span>
+          </label>
+          <fieldset>
+            <legend className="text-sm font-semibold text-slate-700">支付方式</legend>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {([['wx', '微信支付'], ['alipay', '支付宝']] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={payMethod === value} onClick={() => setPayMethod(value)} className={`rounded-2xl border px-3 py-3 text-sm font-semibold transition ${payMethod === value ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/10' : 'border-slate-200 bg-white text-slate-600 hover:border-brand/30'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <label className="flex items-start gap-2 text-xs leading-5 text-slate-500">
+            <input type="checkbox" required className="mt-1 accent-brand" />
+            <span>我已了解数字资料的使用范围，并同意订单信息用于支付确认和资源交付。</span>
+          </label>
+          <button type="submit" disabled={busy || catalogLoading || Boolean(catalogNotice)} className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:-translate-y-0.5 hover:bg-brand-deep disabled:cursor-wait disabled:opacity-60">
+            {busy ? '正在准备订单…' : `购买并继续 · ${formatCny(product.amountCents)}`}
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </form>
         )
       ) : (
         <div className="mt-6 space-y-4">
           <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-slate-500">订单编号</span>
-              <span className="font-mono font-semibold text-ink">{order?.orderNo}</span>
-            </div>
-            <div className="mt-3 flex items-center justify-between gap-3 text-sm">
-              <span className="text-slate-500">当前状态</span>
-              <span className="font-semibold text-brand">{orderStatus}</span>
-            </div>
+            <div className="flex items-center justify-between gap-3 text-sm"><span className="text-slate-500">订单编号</span><span className="font-mono font-semibold text-ink">{order?.orderNo}</span></div>
+            <div className="mt-3 flex items-center justify-between gap-3 text-sm"><span className="text-slate-500">当前状态</span><span className="font-semibold text-brand">{orderStatus}</span></div>
           </div>
-          {order?.status === 'pending' && order.payment?.status === 'pending' && !localPayment ? (
-            <ResourcePaymentQr payment={order.payment} />
-          ) : null}
-          {order?.status === 'pending' && order.payment?.status === 'failed' ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void retryPayment()}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:bg-brand-deep disabled:opacity-60"
-            >
-              重新生成支付二维码 <RefreshCw className="h-4 w-4" />
-            </button>
-          ) : null}
-          {order?.status === 'expired' ? (
-            <button
-              type="button"
-              onClick={() => {
-                setOrder(null);
-                setAccessToken('');
-                setError('');
-                setNotice('');
-              }}
-              className="inline-flex w-full items-center justify-center rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:bg-brand-deep"
-            >
-              重新下单
-            </button>
-          ) : null}
-          {localPayment ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void simulatePayment()}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:bg-brand-deep disabled:opacity-60"
-            >
-              确认支付 <CheckCircle2 className="h-4 w-4" />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            disabled={busy || refreshing}
-            onClick={() => void refreshOrder()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-semibold text-slate-700 transition hover:border-brand/30 hover:text-brand disabled:opacity-60"
-          >
-            <RefreshCw className="h-4 w-4" />
-            刷新订单状态
-          </button>
-          <Link
-            href={`/resources/order-success?order=${encodeURIComponent(order?.orderNo || '')}`}
-            className="inline-flex w-full items-center justify-center gap-2 text-sm font-semibold text-brand"
-          >
-            打开订单交付页 <ChevronRight className="h-4 w-4" />
-          </Link>
-          {currentAccess ? (
-            <p className="text-center text-xs leading-5 text-slate-400">购买记录中会保留这笔订单入口。</p>
-          ) : null}
+          {order?.status === 'pending' && order.payment?.status === 'pending' && !localPayment ? <ResourcePaymentQr payment={order.payment} /> : null}
+          {order?.status === 'pending' && order.payment?.status === 'failed' ? <button type="button" disabled={busy} onClick={() => void retryPayment()} className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:bg-brand-deep disabled:opacity-60">重新生成支付二维码 <RefreshCw className="h-4 w-4" /></button> : null}
+          {order?.status === 'expired' ? <button type="button" onClick={() => { setOrder(null); setAccessToken(''); setError(''); setNotice(''); }} className="inline-flex w-full items-center justify-center rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:bg-brand-deep">重新下单</button> : null}
+          {localPayment ? <button type="button" disabled={busy} onClick={() => void simulatePayment()} className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-float transition hover:bg-brand-deep disabled:opacity-60">确认支付 <CheckCircle2 className="h-4 w-4" /></button> : null}
+          <button type="button" disabled={busy || refreshing} onClick={() => void refreshOrder()} className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-semibold text-slate-700 transition hover:border-brand/30 hover:text-brand disabled:opacity-60"><RefreshCw className="h-4 w-4" />刷新订单状态</button>
+          <Link href={`/resources/order-success?order=${encodeURIComponent(order?.orderNo || '')}`} className="inline-flex w-full items-center justify-center gap-2 text-sm font-semibold text-brand">打开订单交付页 <ChevronRight className="h-4 w-4" /></Link>
+          {currentAccess ? <p className="text-center text-xs leading-5 text-slate-400">购买记录中会保留这笔订单入口。</p> : null}
         </div>
       )}
 
@@ -311,34 +220,22 @@ export default function ProductCheckout({
     </section>
   );
 
-  return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className={s.checkoutOverlay} />
-        <Dialog.Content
-          className={s.checkoutDialog}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            returnFocus?.focus();
-          }}
-        >
-          <Dialog.Close className={s.checkoutClose} aria-label="关闭购买窗口">
-            <X size={21} />
-          </Dialog.Close>
-          <div className={s.checkoutHeading}>
-            <Dialog.Title>确认购买</Dialog.Title>
-            <Dialog.Description>填写接收订单的邮箱，支付确认后即可在订单页获取资料。</Dialog.Description>
-          </div>
-          <div className={s.checkoutProduct}>
-            <Image src="/resources/application-kit/main-01-thumb.webp" alt="" width={58} height={58} />
-            <div>
-              <strong>{product.title}</strong>
-              <span>电子版 · 一次购买 · {formatCny(product.amountCents)}</span>
-            </div>
-          </div>
-          {checkoutPanel}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
+
+  return <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Portal>
+      <Dialog.Overlay className={s.checkoutOverlay} />
+      <Dialog.Content className={s.checkoutDialog} onCloseAutoFocus={event => { event.preventDefault(); returnFocus?.focus(); }}>
+        <Dialog.Close className={s.checkoutClose} aria-label="关闭购买窗口"><X size={21} /></Dialog.Close>
+        <div className={s.checkoutHeading}>
+          <Dialog.Title>确认购买</Dialog.Title>
+          <Dialog.Description>填写接收订单的邮箱，支付确认后即可在订单页获取资料。</Dialog.Description>
+        </div>
+        <div className={s.checkoutProduct}>
+          <Image src="/resources/application-kit/main-01-thumb.webp" alt="" width={58} height={58} />
+          <div><strong>{product.title}</strong><span>电子版 · 一次购买 · {formatCny(product.amountCents)}</span></div>
+        </div>
+        {checkoutPanel}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }

@@ -27,6 +27,7 @@ import {
   WandSparkles,
   type LucideIcon
 } from 'lucide-react';
+import { FILL_ASSISTANT_CANDIDATE } from '@/lib/fill-assistant-download';
 import { SiteShell } from '@/components/site-shell';
 import { buildPageMetadata, jsonLdScript } from '@/lib/seo';
 
@@ -108,8 +109,8 @@ const capabilities: Array<{
   },
   {
     title: '可选加密云备份',
-    description: '登录寻鹿账号后，可由用户主动使用 Pro 云保险箱。',
-    detail: '档案先加密再备份；保险箱口令由你保管，只有主动开启备份时才会保存。',
+    description: '登录后可免费加密备份当前一份档案，Pro 可备份全部档案。',
+    detail: '档案在本机加密后才上传。口令由你保管，插件不会保存。每个账号保留一份最新云备份。',
     icon: Cloud,
     tone: 'bg-teal-50 text-teal-700'
   }
@@ -138,7 +139,7 @@ const faqs = [
   },
   {
     question: '档案会自动同步吗？',
-    answer: '档案保存在当前浏览器中。云备份需要你登录后输入保险箱口令并主动上传。'
+    answer: '档案默认保存在当前浏览器。登录后，免费版只备份当前档案，其他档案和设置保留在本机。更新备份前请先核对账号和替换范围。'
   },
   {
     question: '是否支持所有高校报名系统？',
@@ -156,7 +157,7 @@ const productJsonLd = {
   name: '寻鹿闪填',
   applicationCategory: 'BrowserApplication',
   operatingSystem: 'Chrome 116+; Microsoft Edge',
-  softwareVersion: '1.12.0',
+  softwareVersion: FILL_ASSISTANT_CANDIDATE.version,
   description:
     '面向保研报名页的浏览器扩展，通过识别、核对、选择和填入减少重复录入，不自动提交。',
   isAccessibleForFree: true
@@ -316,7 +317,7 @@ export default function XunluAutofillPage() {
                 寻鹿自研浏览器扩展
               </span>
               <span className="rounded-full border border-brand/10 bg-white/82 px-3.5 py-2 text-xs font-semibold text-brand">
-                v1.12.0
+                v{FILL_ASSISTANT_CANDIDATE.version}
               </span>
             </div>
 

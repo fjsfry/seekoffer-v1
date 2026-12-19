@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>填写与撤销练习 · 寻鹿闪填</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:#19352f;background:#f4f7f5;line-height:1.65}
+body,h1,h2,h3,p,ol{margin:0}
+header{background:#fff;border-bottom:1px solid #dce6e1}
+nav,main{width:min(1080px,92%);margin:auto}
+nav{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:70px}
+.brand{display:flex;align-items:center;gap:10px;font-size:19px;color:#133f37}
+a{color:#12654f;text-decoration-thickness:1px;text-underline-offset:4px;font-size:14px}
+a:focus-visible,input:focus-visible{outline:3px solid #52ae97;outline-offset:3px}
+main{padding:clamp(24px,4vw,52px) 0}
+h1{font-size:clamp(26px,3.4vw,38px);line-height:1.32;letter-spacing:-.02em}
+.intro{margin:10px 0 28px;color:#4e655e}
+.layout{display:grid;grid-template-columns:1fr 2fr;gap:24px;align-items:start}
+aside,.demo-form{border-radius:18px;padding:clamp(20px,2.8vw,32px)}
+aside{background:#123f39;color:#fff}
+aside h2{font-size:19px}
+ol{padding:0;list-style:none;counter-reset:steps}
+li{position:relative;padding-left:37px;margin-top:22px;counter-increment:steps}
+li:before{content:counter(steps);background:#d4f4dd;color:#124d3f;position:absolute;left:0;top:1px;border-radius:50%;width:25px;line-height:25px;text-align:center;font-size:14px;font-weight:700}
+li p{color:#d1e5de;margin-top:5px;font-size:14px;overflow-wrap:anywhere}
+aside>p{border-top:1px solid #45736a;margin-top:24px;padding-top:18px;font-size:14px;color:#ccebd9}
+.demo-form{background:white;border:1px solid #dbe6df;box-shadow:0 10px 32px #15413506}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h2{font-size:21px}
+.heading span{background:#e4f4ea;color:#186247;border-radius:6px;font-size:13px;padding:3px 9px}
+.group{margin-top:21px;border-top:1px solid #e2eae6;padding-top:16px}
+h3{font-size:15px;margin-bottom:12px;color:#13664e}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+label{font-size:14px;font-weight:600}
+input{display:block;margin-top:6px;padding:11px 12px;border:1px solid #b5c8c1;border-radius:8px;width:100%;font-family:inherit;font-size:15px;line-height:1.5;font-weight:400;color:#102e28;background:#fcfdfc}
+input::placeholder{color:#627770}
+.tip{font-size:14px;color:#46685c;line-height:1.7;margin-top:22px}
+@media(max-width:800px){.layout{grid-template-columns:1fr;gap:16px}li{margin-top:15px}nav{min-height:58px}}
+@media(max-width:540px){.pair{grid-template-columns:1fr;gap:12px}.brand{font-size:17px}.intro{font-size:15px;margin-bottom:20px}}
+</style>
+</head>
+<body>
+<header><nav aria-label="练习导航">
+<strong class="brand"><svg aria-hidden="true" width="30" height="32" viewBox="0 0 32 32" fill="none" stroke="#11674f" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m3 3 2 7 7 5M9 3l1 10m19-10-2 7-7 5m3-12-1 10M6 19l10-6 10 6-10 6zM9 21v4l7 4 7-4v-4"/></svg>寻鹿闪填</strong>
+<a href="/guide/fill-assistant/">返回安装指南</a></nav></header>
+<main>
+<h1>填两项，再试试撤销</h1>
+<p class="intro">这张练习表无需登录。请只用虚构资料，页面没有提交入口，也不会上传或保存表单内容。</p>
+<div class="layout">
+<aside aria-label="练习步骤">
+<h2>跟着做一次</h2>
+<ol>
+<li><strong>准备一份测试档案</strong><p>打开插件选项，填写本科院校“示例大学”和本科专业“计算机科学与技术”，等到显示已保存。</p></li>
+<li><strong>只保留两项勾选</strong><p>回到本页，点击工具栏的寻鹿闪填。取消其他预选，只勾选本科院校、本科专业，再点“填入所选字段”。</p></li>
+<li><strong>核对并撤销</strong><p>检查两项是否填对，邮箱和申请意向应保持不变。先别刷新页面，在侧栏点“撤销”。</p></li>
+</ol>
+<p>还可以再试一次。填入后手动修改专业，再撤销，刚才手改的内容应该保留。</p>
+</aside>
+<section class="demo-form" role="form" aria-labelledby="demo-fields">
+<div class="heading"><h2 id="demo-fields">推免申请练习表</h2><span>仅供练习</span></div>
+<div class="group"><h3>基本信息</h3><div class="pair">
+<label>真实姓名<input type="text" name="student_name" autocomplete="off" placeholder="保持空白"></label>
+<label>常用邮箱<input type="email" name="email" autocomplete="off" value="existing@example.test"></label>
+</div></div>
+<div class="group"><h3>本次要填的两项</h3><div class="pair">
+<label>本科院校<input type="text" name="undergraduate_school" autocomplete="off" placeholder="例如：示例大学"></label>
+<label>本科专业<input type="text" name="undergraduate_major" autocomplete="off" placeholder="例如：计算机科学与技术"></label>
+</div></div>
+<div class="group"><h3>申请意向</h3><div class="pair">
+<label>申请专业<input type="text" name="target_major" autocomplete="off" placeholder="保持空白"></label>
+<label>研究方向<input type="text" name="target_direction" autocomplete="off" placeholder="保持空白"></label>
+</div></div>
+<p class="tip">填入前核对侧栏的“已选 2 项”。如果选错了档案或字段，先取消选择，再重新识别。</p>
+</section>
+</div>
+</main>
+</body>
+</html>

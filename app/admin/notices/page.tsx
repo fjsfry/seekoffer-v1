@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Bell, CheckCircle2, Download, ExternalLink, FileSearch, Plus, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { AdminShell } from '@/components/admin-shell';
 import {
   AdminButton,
   AdminActionBanner,
@@ -226,7 +227,7 @@ export default function AdminNoticesPage() {
   }
 
   return (
-    <>
+    <AdminShell title="通知管理" description="集中审核、发布与维护通知内容。">
       <div className="space-y-6">
         <AdminPanel>
           <div className="grid gap-5 p-5">
@@ -550,7 +551,7 @@ export default function AdminNoticesPage() {
           </AdminPanel>
         </div>
       </div>
-    </>
+    </AdminShell>
   );
 }
 
