@@ -1,8 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchApplicationSnapshot, watchApplicationTable } from '@/lib/application-workspace';
-import { cloudflareApiErrorMessage } from '@/lib/cloudflare-api';
+import {
+  fetchApplicationSnapshot,
+  readLocalApplicationRows,
+  watchApplicationTable
+} from '@/lib/application-workspace';
+import { CloudflareApiError, cloudflareApiErrorMessage } from '@/lib/cloudflare-api';
 
 type Snapshot = Awaited<ReturnType<typeof fetchApplicationSnapshot>>;
 
@@ -24,7 +28,22 @@ export function useApplicationList(userId: string | null) {
         if (request === sequence.current) setSnapshot(result);
       } catch (error) {
         const issue = cloudflareApiErrorMessage(error, '申请记录暂时无法加载。');
-        if (request === sequence.current) setSnapshot((previous) => ({ ...previous, issue }));
+        if (request === sequence.current) {
+          const canUseLocalFallback =
+            !(error instanceof CloudflareApiError) ||
+            ![401, 403, 409].includes(error.status);
+          if (canUseLocalFallback) {
+            const rows = await readLocalApplicationRows().catch(() => []);
+            setSnapshot({
+              rows,
+              pending: rows.filter((row) => !row.item.syncRevision).length,
+              issue,
+              noticesStale: true
+            });
+          } else {
+            setSnapshot((previous) => ({ ...previous, issue }));
+          }
+        }
       } finally {
         if (request === sequence.current) setLoading(false);
       }

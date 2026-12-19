@@ -154,10 +154,12 @@ export default function AdminPaymentsPage() {
     <AdminShell title="支付监控" description="每一笔订单都可追溯，集中查看支付状态、回调和履约结果。">
       <div className="space-y-5">
         {message ? <AdminActionBanner tone="danger" action={<button type="button" onClick={() => void load()} className="inline-flex h-9 items-center gap-2 rounded-lg border border-current/20 px-3 text-sm font-semibold"><RefreshCw className={adminClassNames('h-4 w-4', loading && 'animate-spin')} />重试</button>}>{message}</AdminActionBanner> : null}
-        <AdminActionBanner tone={critical ? 'danger' : warning ? 'warning' : 'success'} action={<button type="button" onClick={() => void load()} disabled={loading} className="inline-flex h-9 items-center gap-2 rounded-lg border border-current/20 px-3 text-sm font-semibold disabled:opacity-50"><RefreshCw className={adminClassNames('h-4 w-4', loading && 'animate-spin')} />{loading ? '更新中' : '刷新'}</button>}>
-          {loading && !data ? '正在读取支付状态…' : critical ? '支付链路存在需要处理的事项。' : warning ? '支付链路基本可用，但有事项需要关注。' : '近 24 小时支付链路运行正常。'}
-          {data ? <span className="ml-2 text-xs opacity-70">检查于 {formatTime(data.checkedAt)}</span> : null}
-        </AdminActionBanner>
+        {!message ? (
+          <AdminActionBanner tone={critical ? 'danger' : warning ? 'warning' : 'success'} action={<button type="button" onClick={() => void load()} disabled={loading} className="inline-flex h-9 items-center gap-2 rounded-lg border border-current/20 px-3 text-sm font-semibold disabled:opacity-50"><RefreshCw className={adminClassNames('h-4 w-4', loading && 'animate-spin')} />{loading ? '更新中' : '刷新'}</button>}>
+            {loading && !data ? '正在读取支付状态…' : critical ? '支付链路存在需要处理的事项。' : warning ? '支付链路基本可用，但有事项需要关注。' : '近 24 小时支付链路运行正常。'}
+            {data ? <span className="ml-2 text-xs opacity-70">检查于 {formatTime(data.checkedAt)}</span> : null}
+          </AdminActionBanner>
+        ) : null}
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <AdminMetricCard metric={{label: '近 24 小时订单', value: String(data?.orders.total ?? 0), hint: `已履约 ${data?.orders.fulfilled ?? 0} 笔`, tone: 'blue'}} icon={CreditCard} />

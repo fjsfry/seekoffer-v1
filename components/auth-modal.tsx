@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { LoginMethodPanel } from '@/components/login-method-panel';
-import { watchAuthModal } from '@/lib/auth-intent';
+import { clearAuthIntent, watchAuthModal } from '@/lib/auth-intent';
 
 export function AuthModal() {
   const [open, setOpen] = useState(false);
@@ -38,6 +38,7 @@ export function AuthModal() {
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
+      clearAuthIntent();
     };
   }, [open]);
 
@@ -45,19 +46,24 @@ export function AuthModal() {
     return null;
   }
 
+  const closeModal = () => {
+    clearAuthIntent();
+    setOpen(false);
+  };
+
   return (
     <div className="fixed inset-0 z-[90]">
       <button
         aria-label="关闭登录弹层"
         className="absolute inset-0 bg-slate-900/24 backdrop-blur-xl"
-        onClick={() => setOpen(false)}
+        onClick={closeModal}
       />
 
       <div className="absolute inset-0 flex items-end justify-center p-0 sm:items-center sm:p-6">
         <LoginMethodPanel
           mode={isMobile ? 'popover' : 'modal'}
-          onClose={() => setOpen(false)}
-          onSuccess={() => setOpen(false)}
+          onClose={closeModal}
+          onSuccess={closeModal}
         />
       </div>
     </div>

@@ -674,6 +674,35 @@ export async function fetchApplicationRows(expectedUserId?: string) {
   return (await fetchApplicationSnapshot(expectedUserId)).rows;
 }
 
+// Network failures must not turn a durable device snapshot into an empty
+// workbench. This path deliberately performs no remote reads and is only used
+// after the account context has already been verified by the caller.
+export async function readLocalApplicationRows(expectedUserId?: string): Promise<ApplicationRow[]> {
+  const owner: WorkspaceStorageOwner = expectedUserId
+    ? { kind: 'member', userId: expectedUserId }
+    : getCurrentWorkspaceStorageContext().owner;
+  if (owner.kind === 'member' && !isActiveWorkspaceMember(owner.userId)) {
+    throw new CloudflareApiError(409, 'ACCOUNT_CONTEXT_CHANGED');
+  }
+  const records = readStoredRecords(owner);
+  const manualProjects = readStoredManualProjects(owner);
+  const { baseNoticeProjects } = await import('./notice-source');
+  const projects = new Map<string, PublicNoticeProject>(
+    [...baseNoticeProjects, ...manualProjects].map((project) => [project.id, project])
+  );
+  return records
+    .map((item) => {
+      const project = projects.get(item.projectId) || buildUnavailableNoticeProject(item.projectId);
+      return {
+        item,
+        project,
+        noticeAvailable: project.schoolName !== '原通知暂不可用',
+        noticeAvailability: project.schoolName !== '原通知暂不可用' ? ('available' as const) : ('lookup-failed' as const)
+      };
+    })
+    .sort((left, right) => left.project.deadlineDate.localeCompare(right.project.deadlineDate));
+}
+
 // Distinguish an authoritative empty list from a device without a cached copy.
 export async function fetchApplicationSnapshot(expectedUserId?: string, refresh = false) {
   const identity = workspaceIdentity();
