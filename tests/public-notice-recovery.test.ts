@@ -44,6 +44,18 @@ it('fallback expires after 30 seconds instead of hiding recovered service for fi
   expect(fresh.source).toBe('cloudflare'); expect(request).toHaveBeenCalledTimes(2);
 });
 
+it('retries a transient public refresh before using the local fallback', async () => {
+  request
+    .mockRejectedValueOnce(new CloudflareApiError(503, 'PUBLIC_REFRESH_IN_PROGRESS', 'refreshing', '0'))
+    .mockResolvedValueOnce(livePage('recovered'));
+
+  const result = await fetchPublicNoticeSearch({ ...filters, keyword: 'refreshing' }, 1);
+
+  expect(result.source).toBe('cloudflare');
+  expect(result.items[0].id).toBe('recovered');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it('manual refresh retains the same query last good page during a temporary outage', async () => {
   const data = livePage('live-notice');
   request.mockResolvedValueOnce(data);

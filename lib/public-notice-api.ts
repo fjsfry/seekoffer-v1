@@ -61,6 +61,46 @@ function validPage(page: RemoteNoticeSearchResponse) {
 
 const searchCache = createKeyedRequestCache<PublicNoticeSearchResponse>(5 * 60_000, 40);
 
+const PUBLIC_REFRESH_RETRY_LIMIT = 2;
+
+function publicRefreshRetryDelay(error: CloudflareApiError, attempt: number) {
+  const retryAfterSeconds = Number(error.retryAfter);
+  if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
+    return Math.min(1500, Math.max(100, retryAfterSeconds * 1000));
+  }
+  return Math.min(1500, 100 * 2 ** attempt);
+}
+
+async function waitForPublicRefresh(error: CloudflareApiError, attempt: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, publicRefreshRetryDelay(error, attempt));
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason || new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+  signal?.throwIfAborted();
+}
+
+async function requestPublicNoticePage(path: string, signal?: AbortSignal) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await cloudflareRequest<RemoteNoticeSearchResponse>(path, { signal });
+    } catch (error) {
+      if (
+        !(error instanceof CloudflareApiError) ||
+        error.code !== 'PUBLIC_REFRESH_IN_PROGRESS' ||
+        attempt >= PUBLIC_REFRESH_RETRY_LIMIT
+      ) {
+        throw error;
+      }
+      await waitForPublicRefresh(error, attempt, signal);
+    }
+  }
+}
+
 function mayUseFallback(error: unknown) {
   if (error instanceof CloudflareApiError) {
     return [0, 402, 429].includes(error.status) || error.status >= 500;
@@ -144,7 +184,7 @@ export async function fetchPublicNoticeSearch(
   return subscribe(
     searchCache.request(key, async () => {
       try {
-        const result = await cloudflareRequest<RemoteNoticeSearchResponse>(SITE_ROUTES.notices + '?' + key);
+        const result = await requestPublicNoticePage(SITE_ROUTES.notices + '?' + key, options.signal);
         if (!validPage(result)) {
           throw new CloudflareApiError(502, 'INVALID_RESPONSE');
         }
