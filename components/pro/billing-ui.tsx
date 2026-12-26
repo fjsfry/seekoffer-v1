@@ -14,7 +14,7 @@ export function openBillingLogin(returnTo: string) {
 export function AccountNav({ current }: { current: 'plans' | 'membership' | 'orders' }) {
   return <nav className={s.accountNav} aria-label="会员与订单">
     <div className={s.tabs}>
-      <Link href="/pro/" aria-current={current === 'plans' ? 'page' : undefined}><Crown size={17} aria-hidden="true" />Pro 方案</Link>
+      {current === 'plans' && <Link href="/pro/" aria-current="page"><Crown size={17} aria-hidden="true" />Pro 方案</Link>}
       <Link href="/me/membership/" aria-current={current === 'membership' ? 'page' : undefined}><UserRound size={17} aria-hidden="true" />我的会员</Link>
       <Link href="/me/orders/" aria-current={current === 'orders' ? 'page' : undefined}><ReceiptText size={17} aria-hidden="true" />订单记录</Link>
     </div>

@@ -1,0 +1,51 @@
+.field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline: 16px 8px;
+  color: #71848f;
+}
+.field > svg { flex: none; pointer-events: none; position: absolute; }
+.field input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  min-height: 44px;
+  padding-left: 30px;
+  font-size: .875rem;
+  color: var(--page-ink);
+  background: transparent;
+}
+.field input::placeholder { color: #70818c; }
+.field:focus-within {
+  border-color: #44837b;
+  box-shadow: 0 0 0 3px #17675d18;
+  background: white;
+}
+.field.field input:focus-visible { outline: none; }
+.field button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: #52676c;
+  border-radius: 12px;
+}
+.field button:hover, .field button:active { color: var(--site-green); background: var(--site-tint); }
+@media (max-width: 760px) {
+  .field input { font-size: 16px; }
+  .field input::placeholder { font-size: 14px; }
+}
+@media (forced-colors: active) {
+  .field:focus-within { outline: 2px solid Highlight; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .field { transition: box-shadow .2s, border-color .2s, background-color .2s; }
+  .field > svg { transition: color .18s, scale .18s, rotate .18s; }
+  .field:focus-within > svg { color: var(--site-green); scale: 1.12; rotate: -10deg; }
+  .field button { animation: appear .16s ease-out; }
+}
+@keyframes appear { from { opacity: 0; scale: .8; } }

@@ -1,5 +1,7 @@
 'use client';
 
+import { DirectorySearch, focusDirectoryResults } from '@/components/directory-search';
+
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -13,7 +15,6 @@ import {
   GraduationCap,
   MapPin,
   RotateCcw,
-  Search,
   SlidersHorizontal,
   X
 } from 'lucide-react';
@@ -221,12 +222,14 @@ export default function CollegesPage() {
         page: resolvedPage
       };
     });
+    focusDirectoryResults();
   }
 
   function handleJumpPage() {
     const parsed = Number(jumpPage);
     if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= totalPages) {
       updatePage(parsed);
+      setJumpPage('');
     }
   }
 
@@ -308,16 +311,14 @@ export default function CollegesPage() {
         </div>
 
         <div className="mt-6 grid gap-3 xl:grid-cols-[minmax(0,1fr)_220px_180px]">
-          <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 transition focus-within:border-brand/35 focus-within:bg-white focus-within:shadow-soft">
-            <Search className="h-4 w-4 text-slate-400" />
-            <input
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="搜索学校、城市、官网域名或标签"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
-              aria-label="搜索院校"
-            />
-          </label>
+          <DirectorySearch
+            label="搜索院校"
+            placeholder="搜索学校、城市、官网域名或标签"
+            value={keyword}
+            onChange={setKeyword}
+            onSubmit={focusDirectoryResults}
+            className="h-12 rounded-2xl border border-slate-100 bg-slate-50"
+          />
 
           <label className="relative">
             <select
@@ -492,15 +493,14 @@ export default function CollegesPage() {
           </div>
         </div>
         <div>
-          <div className="flex items-center gap-3 rounded-2xl bg-slate-50 px-4 py-3">
-            <Search className="h-4 w-4 text-slate-400" />
-            <input
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="搜索学校、城市、官网域名或标签"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
-            />
-          </div>
+          <DirectorySearch
+            label="搜索院校"
+            placeholder="搜索学校、城市、官网域名或标签"
+            value={keyword}
+            onChange={setKeyword}
+            onSubmit={focusDirectoryResults}
+            className="h-12 rounded-2xl border border-slate-100 bg-slate-50"
+          />
 
         </div>
 
@@ -572,7 +572,7 @@ export default function CollegesPage() {
         </div>
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-2">
+      <section id="directory-results" tabIndex={-1} aria-label="院校搜索结果" className="grid gap-4 xl:grid-cols-2">
         {pagedColleges.map((item) => {
           const stats = collegeStats.get(item.name) || getEmptyCollegeNoticeStats(item.name);
 
@@ -636,13 +636,13 @@ export default function CollegesPage() {
             </article>
           );
         })}
+        {!pagedColleges.length ? (
+          <div className="surface-card col-span-full rounded-[30px] px-6 py-12 text-center text-sm text-slate-500">
+            <p>没有符合当前条件的院校</p>
+            <button type="button" onClick={resetFilters} className="mt-3 min-h-11 rounded-xl bg-brand/10 px-4 font-semibold text-brand hover:bg-brand/15">清除条件，查看全部院校</button>
+          </div>
+        ) : null}
       </section>
-
-      {!pagedColleges.length ? (
-        <section className="surface-card rounded-[30px] px-6 py-12 text-center text-sm text-slate-500">
-          当前筛选条件下没有匹配院校，换一个城市、标签或关键词试试看。
-        </section>
-      ) : null}
 
       {filteredColleges.length ? (
         <section className="rounded-[30px] bg-white px-5 py-6 shadow-soft">
@@ -659,6 +659,7 @@ export default function CollegesPage() {
             {visiblePages.map((pageNumber) => (
               <button
                 key={pageNumber}
+                aria-current={currentPage === pageNumber ? "page" : undefined}
                 onClick={() => updatePage(pageNumber)}
                 className={`h-12 min-w-12 rounded-2xl px-4 text-sm font-semibold ${
                   currentPage === pageNumber ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700'
@@ -680,12 +681,19 @@ export default function CollegesPage() {
             <input
               value={jumpPage}
               onChange={(event) => setJumpPage(event.target.value.replace(/[^\d]/g, ''))}
+              aria-label={`跳转到页码，1 至 ${totalPages}`}
+              aria-invalid={Boolean(jumpPage) && (Number(jumpPage) < 1 || Number(jumpPage) > totalPages)}
+              inputMode="numeric"
+              onKeyDown={event => { if (event.key === "Enter") handleJumpPage(); }}
               placeholder="页码"
               className="h-12 w-28 rounded-2xl border border-black/5 px-4 text-center text-sm outline-none"
             />
-            <button onClick={handleJumpPage} className="h-12 rounded-2xl bg-brand px-5 text-sm font-semibold text-white">
+            <button disabled={!jumpPage || Number(jumpPage) < 1 || Number(jumpPage) > totalPages} onClick={handleJumpPage} className="h-12 rounded-2xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50">
               跳转
             </button>
+            {jumpPage && (Number(jumpPage) < 1 || Number(jumpPage) > totalPages) && (
+              <span role="status" className="text-sm text-amber-800">请输入 1 至 {totalPages} 之间的页码</span>
+            )}
           </div>
         </section>
       ) : null}

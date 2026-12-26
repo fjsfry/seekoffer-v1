@@ -3,20 +3,21 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, Building2, Crown, Heart, House, Menu, MonitorDown, Newspaper, Trophy, X } from 'lucide-react';
+import { BookOpen, Building2, Heart, House, Menu, MonitorDown, Newspaper, Trophy, X } from 'lucide-react';
 import { SeekofferLogo } from './seekoffer-logo';
 import { UserSessionEntry } from './user-session-entry';
 
 import pages from '@/lib/site-pages.json';
+import styles from './site-navigation.module.css';
 
 const icons: Record<string, typeof House> = {
   '/': House, '/notices': Newspaper, '/competitions': Trophy, '/colleges': Building2,
-  '/resources': BookOpen, '/offers': Heart, '/pro': Crown
+  '/resources': BookOpen, '/offers': Heart
 };
 const navItems = pages.navigation.map(item => ({ ...item, icon: icons[item.href] ?? BookOpen }));
 
 export function SiteHeader() {
-  const pathname = usePathname();
+  const pathname = usePathname().replace(/\/$/, '') || '/';
   const [mobileOpen, setMobileOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -52,22 +53,31 @@ export function SiteHeader() {
       menuButtonRef.current?.focus();
     }
 
+    function closeOutside(event: PointerEvent | FocusEvent) {
+      if (event.target instanceof Node && !headerRef.current?.contains(event.target)) setMobileOpen(false);
+    }
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    function onResize() {
+      if (desktop.matches) setMobileOpen(false);
+    }
     document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    desktop.addEventListener('change', onResize);
+    return () => {
+      document.removeEventListener('keydown', handleEscape);
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+      desktop.removeEventListener('change', onResize);
+    };
   }, [mobileOpen]);
 
   return (
-    <header ref={headerRef} data-site-header className="sticky top-0 z-40 -mx-4 border-b border-slate-200/70 bg-white/95 px-4 py-2.5 shadow-[0_10px_30px_rgba(18,32,38,0.04)] backdrop-blur-2xl sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+    <header ref={headerRef} data-site-header className={styles.header}>
       <div className="mx-auto max-w-[1500px]">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 min-[1440px]:grid-cols-[auto_minmax(0,1fr)_auto]">
-          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-            <SeekofferLogo />
-          </div>
-
-          <nav
-            aria-label="主导航"
-            className="hidden min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-1 border-t border-slate-100 pt-2 lg:col-span-2 lg:row-start-2 lg:flex min-[1440px]:col-span-1 min-[1440px]:col-start-2 min-[1440px]:row-start-1 min-[1440px]:border-t-0 min-[1440px]:pt-0"
-          >
+        <div className={styles.row}>
+          <SeekofferLogo />
+          <nav aria-label="主导航" className={styles.navigation}>
             {navItems.map((item) => {
               const Icon = item.icon;
               const active =
@@ -80,31 +90,23 @@ export function SiteHeader() {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-[14px] font-semibold transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10 ${
-                    active
-                      ? 'bg-brand/[0.08] text-brand'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-brand'
-                  }`}
+                  className={styles.link}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Icon size={17} aria-hidden="true" />
                   {item.label}
                 </Link>
               );
             })}
           </nav>
 
-          <div className="hidden items-center gap-2 justify-self-end lg:col-start-2 lg:row-start-1 lg:flex min-[1440px]:col-start-3 min-[1440px]:border-l min-[1440px]:border-slate-200 min-[1440px]:pl-3">
+          <div className={styles.account}>
             <Link
               href="/download"
               aria-label="下载寻鹿桌面端"
               aria-current={pathname === '/download' ? 'page' : undefined}
-              className={`inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-3 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10 ${
-                pathname === '/download'
-                  ? 'border-brand/20 bg-brand/[0.08] text-brand'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-brand/30 hover:text-brand'
-              }`}
+              className={styles.download}
             >
-              <MonitorDown className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <MonitorDown size={18} aria-hidden="true" />
               <span>下载桌面端</span>
             </Link>
             <UserSessionEntry />
@@ -114,7 +116,7 @@ export function SiteHeader() {
             ref={menuButtonRef}
             type="button"
             onClick={() => setMobileOpen((current) => !current)}
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10 lg:hidden"
+            className={styles.toggle}
             aria-label={mobileOpen ? '关闭导航菜单' : '打开导航菜单'}
             aria-expanded={mobileOpen}
             aria-controls="mobile-site-navigation"
@@ -124,7 +126,7 @@ export function SiteHeader() {
         </div>
 
         {mobileOpen ? (
-          <div id="mobile-site-navigation" className="mt-3 max-h-[calc(100dvh-5.5rem)] overflow-y-auto border-t border-slate-100 pb-1 pt-3 lg:hidden">
+          <div id="mobile-site-navigation" className={styles.mobile}>
             <nav className="grid grid-cols-2 gap-2" aria-label="移动端主导航">
               {navItems.map((item) => {
                 const Icon = item.icon;

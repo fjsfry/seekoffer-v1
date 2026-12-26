@@ -14,7 +14,7 @@ if (!built) beginBuild();
 const pages = json('lib/site-pages.json');
 const indexed = [...pages.navigation.map((entry) => entry.href), ...pages.public];
 const privatePages = [...pages.workspace, ...pages.transaction, ...pages.admin];
-const routes = [...indexed, ...privatePages, ...pages.query];
+const routes = [...indexed, ...privatePages, ...pages.query, ...pages.localOnly];
 const release = json('vercel.json');
 const snapshot = json('data/baoyantongzhi-notices-2026.json');
 const staticIds = json('data/static-notice-ids.json');
@@ -106,26 +106,36 @@ if (built) {
     const listed = sitemap.includes('<loc>https://www.seekoffer.com.cn' + route + '</loc>');
     assert.equal(listed, indexed.includes(route), 'Sitemap visibility mismatch: ' + route);
   }
-  const zip = 'downloads/' + extension.filename;
+  const buildId = extension.sha256.slice(0, 12).toLowerCase();
+  const zip = ['downloads', buildId, extension.filename].join('/');
   const digest = createHash('sha256')
     .update(readFileSync(join(root, out, zip)))
     .digest('hex');
   assert.equal(digest, extension.sha256.toLowerCase(), 'Exported download differs from pinned ZIP');
-  assert.ok(text(out + '/guide/fill-assistant/index.html').includes(zip), 'No native download in guide');
-  assert.ok(
-    release.headers.some(
-      (entry) =>
-        entry.source === '/' + zip &&
-        entry.headers.some(
-          (header) => header.key === 'Content-Disposition' && header.value.startsWith('attachment;')
-        )
-    )
-  );
+  const guide = text(out + '/guide/fill-assistant/index.html');
+  assert.ok(guide.includes('href="/' + zip + '"') && guide.includes(extension.sha256), 'Mismatched native download or checksum');
+  const resource = text(out + '/resources/xunlu-autofill/index.html');
+  assert.ok(resource.includes('"softwareVersion":"' + extension.version + '"'), 'Structured extension version differs from ZIP');
+  assert.ok(resource.replace(/<!--.*?-->/g, '').includes('v' + extension.version), 'Visible extension version differs from ZIP');
+  assert.ok(resource.includes('登录后可免费加密备份当前一份档案'), 'Missing single-profile entitlement');
+  for (const prefix of ['/downloads/', '/downloads/:build/']) {
+    const rule = release.headers.find(x => x.source === prefix + extension.filename);
+    assert.ok(rule?.headers.some(h => h.key === 'Content-Disposition' && h.value === 'attachment; filename="' + extension.filename + '"'), 'Missing native download header');
+    assert.ok(rule.headers.some(h => h.key === 'X-Content-Type-Options' && h.value === 'nosniff'));
+  }
+  for (const file of ['auth/extension-callback/index.html', 'guide/fill-assistant/practice.html']) {
+    const page = readFileSync(join(root, out, file));
+    assert.ok(page.equals(readFileSync(join(root, 'public', file))), 'Static extension page differs from source: ' + file);
+  }
+  const callback = text(out + '/auth/extension-callback/index.html');
+  assert.ok(callback.includes('history.replaceState') && callback.includes('takeSeekofferCallback'), 'Missing isolated extension callback');
+  assert.ok(guide.includes('href="/guide/fill-assistant/practice.html"'), 'Missing practice URL');
   for (const route of routes) {
     const html = readFileSync(join(root, out, route, 'index.html'), 'utf8');
-    if (privatePages.includes(route) || pages.query.includes(route)) {
+    if (privatePages.includes(route) || pages.query.includes(route) || pages.localOnly.includes(route)) {
       assert.match(html, /<meta name="robots" content="[^"]*noindex/, 'Private route must be noindex: ' + route);
     }
+    assert.doesNotMatch(html, /href="\/pro\/?(?:[?#]|")/, 'Hidden Pro link on ' + route);
     for (const match of html.matchAll(/<img\b[^>]*?\bsrc="(\/[^/"?#][^"?#]*)/g)) {
       assert.ok(existsSync(join(root, out, decodeURIComponent(match[1]))), route + ' missing image ' + match[1]);
     }

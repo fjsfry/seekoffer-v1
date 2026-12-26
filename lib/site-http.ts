@@ -12,6 +12,18 @@ export class CloudflareApiError extends Error {
   }
 }
 
+export async function readFillAvailability(signal: AbortSignal) {
+  const response = await fetch(PRODUCTION_API_ORIGIN + '/health', {
+    cache: 'no-store', credentials: 'omit', redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
+  });
+  const status = await response.json();
+  if (!response.ok || status?.mode !== 'production' || typeof status.fillSessionWritesEnabled !== 'boolean') {
+    throw new CloudflareApiError(502, 'INVALID_RESPONSE');
+  }
+  return status.fillSessionWritesEnabled && status.businessWritesEnabled === true;
+}
+
 function isLocal(hostname: string) {
   return ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
 }

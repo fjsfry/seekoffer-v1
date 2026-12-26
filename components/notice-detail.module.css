@@ -1,0 +1,139 @@
+.page {
+  --inset: clamp(22px, 2.4vw, 36px);
+  --ink: #142b2e;
+  --muted: #53656e;
+  --accent: #135951;
+  --line: #e4ebe9;
+  --gap: 20px;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.back, .school, .school > div:nth-child(2), .line, .due, .actions, .actions a, .page h2, .tags, .more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.back, .more { min-height: 38px; font-size: 14px; color: var(--accent); font-weight: 550; width: fit-content; }
+.back { margin-bottom: 12px; }
+.back:hover, .more:hover { text-decoration: underline; text-underline-offset: 4px; }
+.lead, .reading, .side > section {
+  background: #fffffff9;
+  border: 1px solid #16372f12;
+  box-shadow: 0 6px 20px rgb(15 70 61 / 4%);
+  border-radius: 20px;
+  min-width: 0;
+}
+.lead { padding: var(--inset) var(--inset) 0; }
+.school { gap: 14px; }
+.school > div:first-child { flex: none; width: 48px; height: 48px; }
+.school > div:nth-child(2) { flex-wrap: wrap; gap: 4px 14px; font-size: 15px; color: var(--muted); }
+.school strong { font-size: 18px; font-weight: 650; color: var(--accent); }
+.stage, .tags span { border-radius: 7px; color: #215f58; background: #e7f5ef; padding: 4px 9px; font-size: 13px; font-weight: 550; }
+.stage { flex-shrink: 0; }
+.lead h1 {
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.45;
+  letter-spacing: .012em;
+  font-size: clamp(26px, 2.2vw, 32px);
+  margin: 18px 0 22px;
+  text-wrap: balance;
+}
+.line { border-top: 1px solid var(--line); padding: 20px 0; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.due { flex-wrap: wrap; font-size: 15px; color: var(--muted); gap: 8px; }
+.due time { color: var(--ink); margin-left: 6px; font-weight: 650; font-size: 17px; font-variant-numeric: tabular-nums; }
+.due span { padding: 4px 10px; font-weight: 600; font-size: 13px; border-radius: 8px; background: #edf7f1; color: #12694d; }
+.due[data-tone=urgent] span { background: #fff1ed; color: #b43424; }
+.due[data-tone=soon] span { background: #fff5df; color: #8c5215; }
+.due[data-tone=closed] span, .due[data-tone=future] span { background: #eff3f5; color: #52626e; }
+.actions { flex-wrap: wrap; gap: 12px; }
+.actions a, .actions button {
+  border-radius: 12px;
+  border: 1px solid #bccecb;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 9px 19px;
+  min-height: 46px;
+  line-height: 1.4;
+  justify-content: center;
+  background: white;
+  color: #164f50;
+  white-space: nowrap;
+  transition: border-color .15s, background-color .15s;
+}
+.actions button > span { vertical-align: middle; }
+.actions a:hover, .actions button:enabled:hover { background: #f0f8f6; border-color: #598982; }
+.actions[data-closed=false] .apply, .actions[data-closed=true] .original,
+.actions[data-closed=false]:not(:has(.apply)) button:enabled {
+  border-color: var(--site-green);
+  background: var(--site-green);
+  color: white;
+}
+.actions .apply:hover, .actions .original:hover, .actions button:enabled:hover {
+  background: #103c3c;
+  color: #fff;
+  border-color: #103c3c;
+}
+.actions button:disabled { background: #edf6f2; border-color: transparent; }
+.missing { margin-bottom: 18px; font-size: 14px; color: var(--muted); }
+.layout { display: grid; grid-template-columns: minmax(0,1fr) clamp(300px,27%,354px); gap: var(--gap); align-items: start; margin-top: var(--gap); }
+.page h2 { font-size: 19px; font-weight: 650; color: var(--ink); line-height: 1.55; }
+.page h2 svg { color: var(--accent); flex-shrink: 0; }
+.reading { padding-inline: var(--inset); font-size: 16px; color: #34474e; line-height: 1.9; }
+.reading section { padding: 24px 0; }
+.reading section + section { border-top: 1px solid var(--line); }
+.reading h2 { margin-bottom: 12px; }
+.materials { list-style: disc; padding-left: 1.25em; }
+.materials li::marker { color: #509282; }
+.materials li + li { margin-top: 7px; }
+.contact > div, .side dl > div { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px; }
+.contact > div { grid-template-columns: 5em minmax(0,1fr); }
+.contact div + div { margin-top: 6px; }
+.page dt, .side p { color: var(--muted); }
+.side { display: grid; min-width: 0; gap: var(--gap); }
+.side > section { padding: 22px; font-size: 14px; line-height: 1.8; }
+.side h2 { font-size: 17px; }
+.side dl, .side p, .tags { margin-top: 14px; }
+.side dl { display: grid; gap: 12px; }
+.side dd { text-align: right; font-variant-numeric: tabular-nums; text-wrap: balance; }
+.more { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; width: 100%; justify-content: space-between; }
+.tags { flex-wrap: wrap; gap: 6px; }
+.tags span { background: #f2f5f5; color: var(--muted); font-size: 12px; }
+@media (max-width: 960px) {
+  .layout { grid-template-columns: minmax(0,1fr); }
+  .side { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .line { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 639px) {
+  .page { --inset: 17px; --gap: 14px; }
+  .back { min-height: 32px; margin-bottom: 10px; }
+  .lead, .reading, .side > section { border-radius: 17px; }
+  .school { gap: 9px; }
+  .school > div:first-child { width: 40px; height: 40px; }
+  .school > div:nth-child(2) { display: grid; gap: 2px; font-size: 13px; }
+  .school strong { font-size: 16px; }
+  .stage { margin-left: auto; padding: 4px 7px; font-size: 12px; }
+  .lead h1 { margin: 15px 0; font-size: 22px; }
+  .line { gap: 13px; padding: 15px 0 17px; }
+  .due { gap: 6px; font-size: 13px; }
+  .due svg { width: 16px; }
+  .due time { margin-left: 3px; font-size: 14px; }
+  .due span { font-size: 12px; padding: 3px 6px; }
+  .actions { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+  .actions .apply { grid-row: 2; grid-column: 1 / -1; }
+  .actions .apply:only-child, .actions > div:only-child, .actions .apply:first-child { grid-row: auto; grid-column: 1 / -1; }
+  .actions .apply:first-child + div { grid-column: 1 / -1; }
+  .actions a, .actions button { font-size: 14px; gap: 4px; min-height: 44px; width: 100%; padding-inline: 6px; }
+  .reading { font-size: 15px; }
+  .reading h2 { font-size: 17px; margin-bottom: 9px; }
+  .reading section { padding-block: 18px; }
+  .side { grid-template-columns: minmax(0,1fr); }
+  .side > section { padding: var(--inset); }
+}
+@media (max-width: 359px) {
+  .due svg { display: none; }
+  .due time { font-size: 13px; }
+  .lead h1 { font-size: 21px; }
+  .actions a, .actions button { font-size: 13px; }
+}

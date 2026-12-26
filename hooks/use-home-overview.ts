@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { fetchPublicNoticeSearch } from '@/lib/public-notice-api';
+import { clearPublicNoticeSearchCache, fetchPublicNoticeSearch } from '@/lib/public-notice-api';
 import { fetchPublicOffers } from '@/lib/offers';
 import type { NoticeSearchFilters } from '@/lib/notice-query';
 import type { PublicNoticeSearchResponse } from '@/lib/public-notice-search';
@@ -27,9 +27,18 @@ const homeNoticeFilters: NoticeSearchFilters = {
 export function useHomeOverview() {
   const [noticeOverview, setNoticeOverview] = useState<PublicNoticeSearchResponse | null>(null);
   const [noticesLoading, setNoticesLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
   const [noticeLoadError, setNoticeLoadError] = useState(false);
   const [offerCount, setOfferCount] = useState<number | null>(null);
   const [offersLoading, setOffersLoading] = useState(true);
+
+  function retryNotices() {
+    if (noticesLoading) return;
+    clearPublicNoticeSearchCache();
+    setNoticesLoading(true);
+    setNoticeLoadError(false);
+    setRevision(value => value + 1);
+  }
 
   useEffect(() => {
     let active = true;
@@ -61,7 +70,7 @@ export function useHomeOverview() {
       active = false;
       controller.abort();
     };
-  }, []);
+  }, [revision]);
 
   useEffect(() => {
     let active = true;
@@ -91,6 +100,7 @@ export function useHomeOverview() {
   return {
     noticeOverview,
     noticesLoading,
+    retryNotices,
     noticeLoadError,
     offersLoading,
     offerCount,

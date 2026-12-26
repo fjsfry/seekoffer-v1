@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Check, ChevronDown, ChevronRight, CircleAlert, Crown, Mail, ShieldCheck } from 'lucide-react';
@@ -115,6 +115,17 @@ function ProContent() {
 }
 
 export default function ProPage() {
+  // Static exports must not include plan content or start billing reads before this check.
+  const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    if (['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
+      setPreview(true);
+    } else {
+      window.location.replace('/');
+    }
+  }, []);
+  if (!preview) return null;
+
   return <SiteShell footer={<ProFooter />}>
     <Suspense fallback={<div className={s.skeleton}>
       <p>正在读取会员方案…</p>

@@ -508,6 +508,24 @@ export function readStoredManualProjects(owner = getCurrentWorkspaceStorageConte
   return readStoredManualProjectsPayload(owner).items;
 }
 
+// The public homepage only needs counts. Skip legacy migration, writes and remote sync here.
+export function readLocalApplicationSummary(owner: WorkspaceStorageOwner) {
+  if (owner.kind === 'local') return null;
+  const key = getWorkspaceStorageKeysForOwner(owner).applications;
+  const payload = readStoragePayload<Partial<UserProjectRecord>>(key);
+  if (!payload || !workspaceStorageOwnersMatch(payload.owner, owner)) return null;
+
+  const userId = getRecordUserIdForOwner(owner);
+  let total = 0;
+  let ready = 0;
+  for (const record of payload.items) {
+    if (!record?.projectId || record.userId !== userId) continue;
+    total++;
+    if (normalizeRecord(record, userId).materialsProgress >= 100) ready++;
+  }
+  return total ? { total, ready } : null;
+}
+
 export function readStoredRecordsPayload(owner = getCurrentWorkspaceStorageContext().owner) {
   const context = getWorkspaceStorageKeysForOwner(owner);
   const scopedPayload = readStoragePayload<Partial<UserProjectRecord>>(context.applications);

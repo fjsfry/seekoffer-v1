@@ -300,7 +300,7 @@ export default function ResourcesPage() {
 
           return (
             <div key={section.title} className="surface-card overflow-hidden rounded-[34px] p-0">
-              <div className="grid lg:grid-cols-[17rem_minmax(0,1fr)]">
+              <div className="grid grid-cols-1 lg:grid-cols-[17rem_minmax(0,1fr)]">
                 <div className={`flex flex-col justify-between p-6 lg:p-7 ${style.panel}`}>
                   <div>
                     <span className={`inline-flex h-14 w-14 items-center justify-center rounded-[22px] ${style.icon}`}>
@@ -317,14 +317,14 @@ export default function ResourcesPage() {
                 </div>
 
                 <div className="p-5 lg:p-6">
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {section.links.map(item => (
                       <a
                         key={item.title}
                         href={item.href}
                         target="_blank"
                         rel="noreferrer"
-                        className="group flex min-h-[7.25rem] items-center gap-4 rounded-[24px] border border-slate-100 bg-white px-4 py-4 shadow-sm transition hover:-translate-y-0.5 hover:border-brand/20 hover:shadow-soft focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15"
+                        className="group flex min-h-[7.25rem] min-w-0 items-center gap-2 rounded-[24px] border border-slate-100 bg-white px-3 py-4 sm:gap-4 sm:px-4 shadow-sm transition hover:-translate-y-0.5 hover:border-brand/20 hover:shadow-soft focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15"
                       >
                         <span className="flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-[24px] bg-slate-50 shadow-inner shadow-slate-200/50 transition group-hover:bg-brand/5">
                           <ExternalSiteMark source={item.href} label={item.title} size="xl" layout="square" />

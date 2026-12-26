@@ -152,6 +152,34 @@ test('real candidate schema: SQL filters match the existing fixed-sample impleme
  const mapping={keyword:'q',schoolName:'school',region:'region',majorKeyword:'major',category:'category',discipline:'discipline',schoolRange:'range',progress:'status',deadlineQuick:'deadline',fresh:'fresh',publishDate:'date',projectType:'type',noticeKind:'kind',year:'year',sortBy:'sort'};
  for(const v of variants){const filter={...fields,...v};const params=new URLSearchParams();for(const [key,value]of Object.entries(filter))if(value)params.set(mapping[key],value);const q=noticeSql(params,now.getTime());const actual=db.prepare('SELECT n.id FROM main__notices n WHERE '+q.where+' ORDER BY '+q.order).all(...q.values).map(r=>r.id);const expected=filterAndSortNotices(projects,filter,now).map(r=>r.id);assert.deepEqual(actual,expected,JSON.stringify(v));}db.close();
 });
+test('a selected school keeps its own stage counts without matching other schools or departments', async () => {
+  const {db,request}=setup();
+  try {
+    const prefix = new URLSearchParams({school:'北京'});
+    const exact = new URLSearchParams({school:'北京大学',schoolMatch:'exact'});
+    const load = async params => {
+      const response = await request('/v1/notices?' + params);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const broad = await load(prefix);
+    const selected = await load(exact);
+    assert.ok(broad.pagination.total > 0);
+    const school = selected.sideData.topColleges.find(row => row.schoolName === '北京大学');
+    assert.equal(selected.pagination.total, school.total);
+    assert.ok(selected.items.every(row => row.schoolName === school.schoolName));
+    assert.equal((await load(new URLSearchParams({school:'北京',schoolMatch:'exact'}))).pagination.total, 0);
+    assert.equal((await load(new URLSearchParams({school:'计算机学院',schoolMatch:'exact'}))).pagination.total, 0);
+    assert.ok((await load(new URLSearchParams({school:'计算机学院'}))).pagination.total > 0);
+    for (const [filter,count] of [[{type:'夏令营'},school.summer],[{type:'预推免'},school.pre],[{type:'推免'},school.push],[{status:'报名中'},school.active]]) {
+      const params = new URLSearchParams(exact);
+      for(const [k,v] of Object.entries(filter)) params.set(k,v);
+      assert.equal((await load(params)).pagination.total,count);
+    }
+    assert.equal((await request('/v1/notices?schoolMatch=other')).status,400);
+  } finally {db.close();}
+});
+
 test('16-item list uses a persistent count cache, returns no internal fields, hides revoked rows',async()=>{
   const {db,request,queries}=setup();const first=await request('/v1/notices?page=2');assert.equal(first.status,200);const text=await first.text();assert.ok(Buffer.byteLength(text)<100000);const body=JSON.parse(text);assert.equal(body.items.length,16);assert.ok(!text.includes('PRIVATE_ADMIN_NOTE'));assert.ok(!text.includes('created_by'));
   const scans=queries.filter(q=>q.startsWith('SELECT count(*) AS total FROM main__notices')).length;

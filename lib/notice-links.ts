@@ -74,3 +74,20 @@ export function buildNoticeDetailHref(id: string, returnTo?: string) {
   params.set('id', normalizedId);
   return `/notices/detail?${params.toString()}`;
 }
+
+export function noticeListReturnHref(value: string | null) {
+  if (!value || !/^\/notices\/?(?:\?[^#\r\n]*)?(?:#notice-[\w%-]+)?$/.test(value)) return '/notices';
+  return value;
+}
+
+// Only accept known homepage destinations, never an arbitrary redirect URL.
+export const homeNoticeSections = {
+  latest: '/#home-latest',
+  deadlines: '/#home-deadlines',
+  board: '/#home-board',
+  due: '/#home-due'
+} as const;
+
+export function homeNoticeReturnHref(value: string | null) {
+  return Object.values(homeNoticeSections).find(section => section === value);
+}

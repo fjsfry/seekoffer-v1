@@ -4,7 +4,11 @@ import { SiteFooter } from './site-footer';
 import { SiteHeader } from './site-header';
 import { CampusBackground } from './campus-background';
 
-export function SiteShell({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) {
+export function SiteShell({ children, footer, compact = false }: {
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  compact?: boolean;
+}) {
   return (
     <div className="relative isolate min-h-screen overflow-x-clip">
       <CampusBackground />
@@ -17,7 +21,7 @@ export function SiteShell({ children, footer }: { children: React.ReactNode; foo
       <div className="site-shell mx-auto flex min-h-screen w-full max-w-[1500px] flex-col px-4 pb-5 sm:px-6 lg:px-10">
         <SiteHeader />
         <SiteAnnouncement />
-        <main id="main-content" tabIndex={-1} className="animate-rise flex-1 space-y-8 pt-5 outline-none lg:space-y-10 lg:pt-10">{children}</main>
+        <main id="main-content" tabIndex={-1} className={compact ? "min-w-0 flex-1 pt-4 outline-none lg:pt-6" : "flex-1 space-y-8 pt-5 outline-none lg:space-y-10 lg:pt-10"}>{children}</main>
         <FeedbackEntry />
         {footer ?? <SiteFooter />}
       </div>

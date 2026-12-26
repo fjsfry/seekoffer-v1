@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { NoticeReturnLink } from '@/components/notice-return-link';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -15,12 +16,12 @@ import {
 } from 'lucide-react';
 import { ApplicationActionButton } from '@/components/application-action-button';
 import { ExternalSiteMark } from '@/components/external-site-mark';
-import { DeadlineBadge, StatusBadge } from '@/components/status-badge';
+import styles from './notice-detail.module.css';
+import { useNoticeTime } from '@/hooks/use-notice-time';
 import { QQ_GROUP_NUMBER, QQ_GROUP_URL } from '@/lib/contact';
-import { getCountdownLabel, getDeadlineLevelFromDate } from '@/lib/deadline-display';
+import { noticeTime, noticeTiming, noticeLabels } from '@/lib/notice-presentation';
 import type { PublicNoticeProject } from '@/lib/application-model';
 import {
-  formatNoticeDate,
   formatNoticeDateOnly,
   getDisplayDiscipline,
   getDisplayNoticeDepartment,
@@ -35,10 +36,9 @@ import { resolveNoticeLogoSource } from '@/lib/school-mark-source';
 
 type NoticeDetailViewProps = {
   project: PublicNoticeProject;
-  returnHref?: string;
 };
 
-const SOURCE_COPY_PATTERN = /(保研通知网|保研信息网|原文通知|原通知|官网原文|原文|来源说明|来源链接)/g;
+const SOURCE_COPY_PATTERN = /(保研通知网|保研信息网|原文通知|原通知|官网原文|原文|来源说明|来源链接)/;
 const WEAK_PLACEHOLDER_PATTERN = /^(以.*为准|见.*通知|待补充|暂无|无|未提及|待确认)$/;
 
 function compactText(value: string | undefined | null) {
@@ -54,7 +54,8 @@ function publicCopy(value: string | undefined | null) {
 
 function isWeakDetailText(value: string | undefined | null, project?: PublicNoticeProject) {
   const text = publicCopy(value);
-  if (!text || isWeakNoticeValue(text) || WEAK_PLACEHOLDER_PATTERN.test(text)) {
+  if (!text || isWeakNoticeValue(text) || WEAK_PLACEHOLDER_PATTERN.test(text) ||
+    /^(?:[（(][一二三四五六七八九十\d]+[）)]\s*)?(?:基本条件|报名条件|申请条件|报名要求|申请要求)[:：]?$/.test(text)) {
     return true;
   }
 
@@ -79,12 +80,12 @@ function getMaterialItems(project: PublicNoticeProject) {
     .map((item) => publicCopy(item))
     .filter((item) => item && !WEAK_PLACEHOLDER_PATTERN.test(item) && !SOURCE_COPY_PATTERN.test(item));
 
-  return items.length ? items : ['简历', '成绩单 / 排名证明', '个人陈述', '推荐信或导师推荐材料'];
+  return Array.from(new Set(items));
 }
 
 function formatEventRange(start: string, end: string) {
-  const startText = formatNoticeDate(start, '');
-  const endText = formatNoticeDate(end, '');
+  const startText = noticeTime(start, '');
+  const endText = noticeTime(end, '');
 
   if (startText && endText) {
     return `${startText} 至 ${endText}`;
@@ -99,114 +100,98 @@ function cleanChangeText(value: string) {
     .replace(/录入基础项目字段。?/, '完成基础字段整理。');
 }
 
-export function NoticeDetailView({ project, returnHref = '/notices' }: NoticeDetailViewProps) {
+export function NoticeDetailView({ project }: NoticeDetailViewProps) {
   const departmentName = getDisplayNoticeDepartment(project);
   const schoolName = getDisplaySchoolName(project.schoolName);
-  const title = normalizeNoticeTitle(project.projectName, 92);
+  const title = normalizeNoticeTitle(project.projectName, Number.MAX_SAFE_INTEGER);
+  const now = useNoticeTime();
+  const timing = noticeTiming(project, now);
+  const stage = getDisplayProjectType(project.projectType);
+  const discipline = getDisplayDiscipline(project.discipline);
   const originalLink = getNoticeOriginalLink(project);
   const applicationLink = getNoticeApplicationLink(project);
-  const tags = getDisplayTags(project.tags).slice(0, 4);
+  const tags = noticeLabels(getDisplayTags(project.tags))
+    .filter(tag => ![stage, discipline, project.status, timing.label, '待分类'].includes(tag))
+    .slice(0, 4);
   const materialItems = getMaterialItems(project);
   const requirementText = getDetailText(
     project.requirements,
-    '这条通知暂未拆出单独的申请条件。建议先关注学院、项目阶段和截止时间，并在工作台里补充个人判断。',
+    '申请条件以院校发布的完整通知为准。',
     project
   );
   const examText = getDetailText(
     project.examInterviewInfo,
-    '暂未整理出明确的笔试 / 面试安排。后续如有考核、入营或复试通知，可以在工作台继续补充。',
+    '考核安排尚未整理，请留意学院通知和邮件。',
     project
   );
   const contactText = getDetailText(
     project.contactInfo,
-    '通知中暂未整理出明确联系方式。建议通过学院公开联系方式或报名系统进一步确认。',
+    '请从学院官网或报名系统查询联系方式。',
     project
   );
   const remarksText = getDetailText(
     project.remarks,
-    '建议收藏到工作台后，按自己的申请节奏补充材料状态、备注和后续动作。',
+    '暂无补充说明。',
     project
   );
 
   return (
-    <div className="space-y-7">
-      <Link href={returnHref} className="inline-flex items-center gap-2 text-sm font-semibold text-brand">
-        <ArrowLeft className="h-4 w-4" />
-        返回通知库
-      </Link>
+    <div className={styles.page}>
+      <NoticeReturnLink
+        className={styles.back}
+        homeLabel={<><ArrowLeft size={16} aria-hidden="true" />返回首页</>}
+      >
+        <ArrowLeft size={16} aria-hidden="true" />返回通知库
+      </NoticeReturnLink>
 
-      <section className="page-hero min-h-0 px-6 py-8 md:px-8 lg:px-10">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl">
-            <div className="inline-flex rounded-full bg-white/75 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-brand shadow-sm">
-              通知详情
-            </div>
-            <h1 className="mt-4 max-w-4xl text-3xl font-semibold leading-tight tracking-tight text-ink md:text-5xl">
-              {schoolName} · {title}
-            </h1>
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-600 md:text-base">
-              已整理学校、学院、项目阶段、截止时间、材料清单和后续入口，适合直接加入工作台继续推进。
-            </p>
+      <article className={styles.lead}>
+        <div className={styles.school}>
+          <ExternalSiteMark source={resolveNoticeLogoSource(project)} label={schoolName} size="md" rounded="full" />
+          <div>
+            <strong>{schoolName}</strong>
+            {departmentName !== schoolName && <span>{departmentName}</span>}
           </div>
-          <div className="grid min-w-[260px] grid-cols-2 gap-3">
-            <HeroStat icon={Clock3} label="截止倒计时" value={getCountdownLabel(project.deadlineDate)} tone="strong" />
-            <HeroStat icon={FileText} label="项目阶段" value={getDisplayProjectType(project.projectType)} />
+          <span className={styles.stage}>{stage}</span>
+        </div>
+        <h1>{title}</h1>
+        <div className={styles.line}>
+          <div className={styles.due} data-tone={timing.tone}>
+            <Clock3 size={19} aria-hidden="true" />
+            {timing.date ? (
+              <div>截止时间 <time dateTime={timing.date.replace(' ', 'T')}>{timing.date}</time></div>
+            ) : <div>截止时间待核对</div>}
+            {timing.label && timing.tone !== 'unknown' && <span>{timing.label}</span>}
+          </div>
+          <div className={styles.actions} data-closed={timing.closed}>
+            {originalLink && (
+              <a href={originalLink} target="_blank" rel="noreferrer" className={styles.original}>
+                查看完整通知 <ArrowUpRight size={16} aria-hidden="true" />
+              </a>
+            )}
+            {applicationLink && (
+              <a href={applicationLink} target="_blank" rel="noreferrer" className={styles.apply}>
+                {timing.closed ? '原报名入口' : '打开报名入口'} <ArrowUpRight size={16} aria-hidden="true" />
+              </a>
+            )}
+            <ApplicationActionButton projectId={project.id} label={timing.closed ? '保存参考' : '加入申请清单'}
+              contextTitle={title} addedLabel="已加入" />
           </div>
         </div>
-      </section>
+        {!originalLink && <p className={styles.missing}>暂无独立原文链接，请到学院官网核对通知。</p>}
+      </article>
 
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_330px]">
-        <div className="grid gap-6">
-          <section className="rounded-[30px] border border-black/5 bg-white p-6 shadow-soft md:p-7">
-            <div className="mb-5 flex flex-wrap items-center gap-4">
-              <ExternalSiteMark
-                source={resolveNoticeLogoSource(project)}
-                label={schoolName}
-                size="xl"
-                rounded="full"
-              />
-              <div>
-                <div className="text-sm font-semibold text-slate-500">{departmentName}</div>
-                <div className="mt-1 text-2xl font-semibold text-ink">{schoolName}</div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <DeadlineBadge level={getDeadlineLevelFromDate(project.deadlineDate)} />
-              <StatusBadge status={project.status} />
-              <span className="rounded-full bg-brand-cream px-3 py-1 text-xs font-semibold text-slate-700">
-                {getDisplayProjectType(project.projectType)}
-              </span>
-              {tags.map((tag) => (
-                <span key={tag} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
-                  {tag}
-                </span>
-              ))}
-            </div>
-
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <InfoItem label="学校" value={schoolName} />
-              <InfoItem label="学院 / 系" value={departmentName} />
-              <InfoItem label="学科方向" value={getDisplayDiscipline(project.discipline)} />
-              <InfoItem label="发布时间" value={formatNoticeDateOnly(project.publishDate)} />
-              <InfoItem label="截止时间" value={formatNoticeDate(project.deadlineDate)} />
-              <InfoItem label="活动时间" value={formatEventRange(project.eventStartDate, project.eventEndDate)} />
-            </div>
-          </section>
-
+      <div className={styles.layout}>
+        <div className={styles.reading}>
           <ContentCard icon={CheckCircle2} title="申请条件">
             <p>{requirementText}</p>
           </ContentCard>
 
-          <ContentCard icon={FileCheck2} title="材料清单">
-            <div className="grid gap-3 md:grid-cols-2">
-              {materialItems.map((item) => (
-                <div key={item} className="flex items-center gap-3 rounded-2xl bg-slate-50 px-4 py-3 text-slate-700">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-brand" />
-                  <span>{item}</span>
-                </div>
-              ))}
-            </div>
+          <ContentCard icon={FileCheck2} title="材料与注意事项">
+            {materialItems.length ? (
+              <ul className={styles.materials}>
+                {materialItems.map(item => <li key={item}>{item}</li>)}
+              </ul>
+            ) : <p>暂无明确的材料清单，请按学院通知准备。</p>}
           </ContentCard>
 
           <ContentCard icon={CalendarDays} title="笔试 / 面试说明">
@@ -214,168 +199,80 @@ export function NoticeDetailView({ project, returnHref = '/notices' }: NoticeDet
           </ContentCard>
 
           <ContentCard icon={MessageCircle} title="联系方式与备注">
-            <div className="grid gap-4 md:grid-cols-2">
+            <dl className={styles.contact}>
               <InfoItem label="联系方式" value={contactText} />
               <InfoItem label="备注" value={remarksText} />
-            </div>
+            </dl>
           </ContentCard>
 
           <ContentCard icon={History} title="历史记录参考">
             <div className="grid gap-3">
               {project.historyRecords.length ? (
                 project.historyRecords.map((item) => (
-                  <div key={`${project.id}-${item.year}`} className="rounded-2xl bg-slate-50 px-4 py-4 text-sm text-slate-600">
+                  <div key={`${project.id}-${item.year}`} className="border-l-2 border-emerald-900/15 pl-4">
                     <div className="font-semibold text-ink">{item.year} 年</div>
                     <div className="mt-2">发布时间：{formatNoticeDateOnly(item.publishDate)}</div>
-                    <div className="mt-1">截止时间：{formatNoticeDate(item.deadlineDate)}</div>
+                    <div className="mt-1">截止时间：{noticeTime(item.deadlineDate)}</div>
                     <div className="mt-2 leading-7">{publicCopy(item.summary)}</div>
                   </div>
                 ))
               ) : (
-                <div className="rounded-2xl bg-slate-50 px-4 py-4 text-sm leading-7 text-slate-600">
-                  暂无结构化往年记录。后续会逐步补齐同院校、同学院的时间线，帮助判断发布节奏。
-                </div>
+                <p>尚无往年记录。</p>
               )}
             </div>
           </ContentCard>
         </div>
 
-        <aside className="space-y-6">
-          <section className="rounded-[30px] border border-black/5 bg-white p-6 shadow-soft">
-            <div className="text-lg font-semibold text-ink">下一步</div>
-            <div className="mt-4 grid gap-3">
-              <ApplicationActionButton projectId={project.id} label="加入工作台" />
-              {originalLink ? (
-                <a
-                  href={originalLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700"
-                >
-                  查看完整通知
-                  <ArrowUpRight className="h-4 w-4" />
-                </a>
-              ) : null}
-              {applicationLink ? (
-                <a
-                  href={applicationLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-brand shadow-sm"
-                >
-                  打开报名入口
-                  <ArrowUpRight className="h-4 w-4" />
-                </a>
-              ) : null}
-              <Link
-                href="/deadlines"
-                className="inline-flex items-center justify-center rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-sm"
-              >
-                查看截止提醒
-              </Link>
-            </div>
+        <aside className={styles.side}>
+          <section>
+            <h2><CalendarDays size={19} aria-hidden="true" />项目信息</h2>
+            <dl>
+              <InfoItem label="发布日期" value={formatNoticeDateOnly(project.publishDate)} />
+              <InfoItem label="活动时间" value={formatEventRange(project.eventStartDate, project.eventEndDate)} />
+              <InfoItem label="学科方向" value={discipline} />
+            </dl>
+            {!!tags.length && <div className={styles.tags}>{tags.map(tag => <span key={tag}>{tag}</span>)}</div>}
+            <Link href="/deadlines" className={styles.more}>查看截止提醒 <ArrowUpRight size={16} aria-hidden="true" /></Link>
           </section>
-
-          <section className="rounded-[30px] border border-black/5 bg-white p-6 shadow-soft">
-            <div className="inline-flex items-center gap-2 text-sm font-semibold text-brand">
-              <ShieldCheck className="h-4 w-4" />
-              寻鹿整理说明
-            </div>
-            <div className="mt-4 grid gap-3 text-sm text-slate-600">
+          <section>
+            <h2><ShieldCheck size={19} aria-hidden="true" />寻鹿整理说明</h2>
+            <dl>
               <InfoItem label="整理状态" value={project.isVerified ? '关键字段已整理' : '持续补充中'} />
-              <InfoItem label="收录时间" value={formatNoticeDate(project.collectedAt)} />
-              <InfoItem label="最近更新" value={formatNoticeDate(project.updatedAt || project.lastCheckedAt)} />
-            </div>
-            <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-xs leading-6 text-slate-500">
-              本页由寻鹿整理为申请视图，重点提取院校、学院、时间、材料和操作入口。正式提交前，请再次核对学校页面与报名系统。
-            </p>
-            <a
-              href={QQ_GROUP_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800"
-            >
-              加 QQ 群反馈
+              <InfoItem label="收录时间" value={noticeTime(project.collectedAt)} />
+              <InfoItem label="最近更新" value={noticeTime(project.updatedAt || project.lastCheckedAt)} />
+            </dl>
+            <p>申请要求和截止时间以院校原文及报名系统为准。</p>
+            <a href={QQ_GROUP_URL} target="_blank" rel="noreferrer" className={styles.more}>
+              反馈问题 · QQ 群 {QQ_GROUP_NUMBER} <ArrowUpRight size={16} aria-hidden="true" />
             </a>
           </section>
-
-          <section className="rounded-[30px] border border-black/5 bg-white p-6 shadow-soft">
-            <div className="text-lg font-semibold text-ink">更新记录</div>
-            <div className="mt-4 space-y-3">
-              {project.changeLog.length ? (
-                project.changeLog.slice(0, 4).map((item) => (
-                  <div key={`${item.date}-${item.field}`} className="rounded-2xl bg-slate-50 px-4 py-4 text-sm text-slate-600">
-                    <div className="font-semibold text-ink">
-                      {formatNoticeDate(item.date)} · {publicCopy(item.field)}
-                    </div>
-                    <div className="mt-2 leading-7">{cleanChangeText(item.change)}</div>
-                  </div>
-                ))
-              ) : (
-                <div className="rounded-2xl bg-slate-50 px-4 py-4 text-sm leading-7 text-slate-600">
-                  暂无公开更新记录。若你发现截止时间、入口或材料要求变化，可以加入 QQ 群 {QQ_GROUP_NUMBER} 告诉我们。
-                </div>
-              )}
-            </div>
+          <section>
+            <h2><History size={19} aria-hidden="true" />更新记录</h2>
+            {project.changeLog.length ? project.changeLog.slice(0, 4).map((item, i) => (
+              <p key={`${item.date}-${i}`}>
+                <strong>{noticeTime(item.date)} · {publicCopy(item.field)}</strong>
+                <br />{cleanChangeText(item.change)}
+              </p>
+            )) : <p>暂无公开更新记录。</p>}
           </section>
         </aside>
-      </section>
-    </div>
-  );
-}
-
-function HeroStat({
-  icon: Icon,
-  label,
-  value,
-  tone = 'default'
-}: {
-  icon: typeof Clock3;
-  label: string;
-  value: string;
-  tone?: 'default' | 'strong';
-}) {
-  return (
-    <div className={tone === 'strong' ? 'rounded-3xl bg-brand px-4 py-4 text-white shadow-soft' : 'rounded-3xl bg-white/85 px-4 py-4 text-ink shadow-soft'}>
-      <div className="flex items-center gap-3">
-        <span className={tone === 'strong' ? 'rounded-2xl bg-white/15 p-2' : 'rounded-2xl bg-brand-mint p-2 text-brand'}>
-          <Icon className="h-5 w-5" />
-        </span>
-        <div>
-          <div className={tone === 'strong' ? 'text-xs text-white/75' : 'text-xs text-slate-500'}>{label}</div>
-          <div className="mt-1 text-lg font-semibold">{value}</div>
-        </div>
       </div>
     </div>
   );
 }
 
 function InfoItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl bg-slate-50 px-4 py-4">
-      <div className="text-sm font-semibold text-ink">{label}</div>
-      <div className="mt-2 text-sm leading-7 text-slate-600">{value || '待补充'}</div>
-    </div>
-  );
+  return <div><dt>{label}</dt><dd>{value || '待补充'}</dd></div>;
 }
 
-function ContentCard({
-  icon: Icon,
-  title,
-  children
-}: {
+function ContentCard({ icon: Icon, title, children }: {
   icon: typeof FileText;
   title: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[30px] border border-black/5 bg-white p-6 text-sm leading-7 text-slate-600 shadow-soft md:p-7">
-      <div className="mb-4 flex items-center gap-3">
-        <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-brand-mint text-brand">
-          <Icon className="h-5 w-5" />
-        </span>
-        <h2 className="text-xl font-semibold text-ink">{title}</h2>
-      </div>
+    <section>
+      <h2><Icon size={20} aria-hidden="true" />{title}</h2>
       {children}
     </section>
   );

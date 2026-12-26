@@ -3,18 +3,12 @@
 import Image from 'next/image';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight,
-  BarChart3,
-  BellRing,
-  CalendarCheck,
-  CheckCircle2,
   Eye,
+  EyeOff,
   KeyRound,
   LoaderCircle,
-  LockKeyhole,
   Mail,
   ShieldCheck,
-  UserPlus,
   X
 } from 'lucide-react';
 import {
@@ -53,46 +47,12 @@ function looksLikePhoneIdentifier(value: string) {
   return /^[+\d\s\-()]{6,}$/.test(value.trim());
 }
 
-function AuthFeature({
-  icon,
-  title,
-  description
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}) {
+function PrimaryButton({ pending, disabled, children }: { pending: boolean; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-4">
-      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/14 bg-white/10 text-emerald-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
-        {icon}
-      </div>
-      <div>
-        <div className="text-base font-semibold text-white">{title}</div>
-        <p className="mt-1 text-sm leading-6 text-white/72">{description}</p>
-      </div>
-    </div>
-  );
-}
-
-function PrimaryButton({
-  icon,
-  pending,
-  children
-}: {
-  icon: React.ReactNode;
-  pending?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="group inline-flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#0f5b5b] via-[#0d6764] to-[#064849] px-5 text-lg font-semibold text-white shadow-[0_22px_46px_rgba(6,72,73,0.26)] transition hover:-translate-y-0.5 hover:shadow-[0_26px_56px_rgba(6,72,73,0.32)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-70"
-    >
-      {pending ? <LoaderCircle className="h-5 w-5 animate-spin" /> : icon}
+    <button type="submit" disabled={disabled || pending}
+      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 text-[16px] font-semibold text-white transition hover:bg-brand-deep disabled:cursor-not-allowed disabled:opacity-70">
+      {pending && <LoaderCircle className="h-5 w-5 animate-spin" />}
       {children}
-      {!pending ? <ArrowRight className="h-5 w-5 transition group-hover:translate-x-1" /> : null}
     </button>
   );
 }
@@ -105,7 +65,7 @@ function IconInput({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mt-3 flex h-[64px] items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 shadow-[0_10px_30px_rgba(15,38,50,0.04)] transition focus-within:border-brand/55 focus-within:ring-4 focus-within:ring-brand/10">
+    <div className="mt-2 flex h-[46px] min-w-0 flex-1 items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 transition focus-within:border-brand/55 focus-within:ring-4 focus-within:ring-brand/10">
       <span className="text-slate-400">{icon}</span>
       {children}
     </div>
@@ -115,15 +75,16 @@ function IconInput({
 export function LoginMethodPanel({
   mode = 'modal',
   allowGuest = AUTH_ENABLE_GUEST,
+  projectTitle,
   onClose,
   onSuccess
 }: {
   mode?: 'card' | 'popover' | 'modal' | 'desktop';
   allowGuest?: boolean;
+  projectTitle?: string;
   onClose?: () => void;
   onSuccess?: () => void;
 }) {
-  const compact = mode !== 'modal';
   const [activeView, setActiveView] = useState<AuthView>('password');
   const [passwordMode, setPasswordMode] = useState<PasswordMode>('login');
   const [account, setAccount] = useState('');
@@ -156,21 +117,9 @@ export function LoginMethodPanel({
   const accountPlaceholder = AUTH_ENABLE_PHONE ? '请输入邮箱或手机号' : '请输入邮箱地址';
   const isEmailAccount = isEmailIdentifier(account);
   const passwordPending = pending === 'password' || pending === 'register' || pending === 'verify-signup';
-  const passwordActionLabel =
-    passwordMode === 'login' ? '立即登录并查看进度' : signupCodeSent ? '完成注册并查看全部申请' : '发送注册验证码';
-  const formIntro = useMemo(() => {
-    if (passwordMode === 'register') {
-      return signupCodeSent
-        ? '注册验证码已发送，输入 6 位数字后即可完成账号确认。'
-        : '使用邮箱和密码创建 SeekOffer 账号，注册邮件会发送 6 位验证码。';
-    }
-
-    if (activeView === 'otp') {
-      return '输入邮箱验证码即可登录，适合忘记密码或临时登录。';
-    }
-
-    return '使用邮箱和密码登录你的 SeekOffer 账号。';
-  }, [activeView, passwordMode, signupCodeSent]);
+  const passwordActionLabel = passwordMode === 'login'
+    ? projectTitle ? '登录并保存' : '登录'
+    : signupCodeSent ? '完成注册' : '发送注册验证码';
 
   const helperText = useMemo(() => {
     if (!account.trim()) {
@@ -811,141 +760,38 @@ export function LoginMethodPanel({
   }
 
   return (
-    <section
-      className={`relative w-full overflow-hidden border border-white/75 bg-white shadow-[0_36px_120px_rgba(15,38,50,0.22)] ${
-        compact
-          ? 'max-h-[92vh] overflow-y-auto rounded-t-[28px] sm:max-w-[560px] sm:rounded-[30px]'
-          : 'max-w-[1120px] rounded-[34px] lg:grid lg:grid-cols-[480px_minmax(0,1fr)]'
-      }`}
-    >
-      <aside className="relative hidden min-h-[720px] overflow-hidden bg-[radial-gradient(circle_at_80%_18%,rgba(103,232,249,0.22),transparent_26%),linear-gradient(145deg,#073f41,#0b6764_48%,#063536)] px-14 py-14 text-white lg:block">
-        <div className="pointer-events-none absolute inset-0 opacity-35 [background-image:radial-gradient(circle_at_72%_26%,rgba(255,255,255,0.45)_0_3px,transparent_4px),radial-gradient(circle_at_80%_70%,rgba(255,255,255,0.42)_0_3px,transparent_4px)]" />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_40%_86%,rgba(116,255,190,0.28),transparent_24%)]" />
-        <div className="pointer-events-none absolute -bottom-20 left-0 right-0 h-64 rounded-[50%] bg-[#0b4c4d]" />
-        <div className="pointer-events-none absolute -bottom-28 left-20 h-60 w-96 rounded-[50%] bg-emerald-300/20 blur-2xl" />
-
-        <div className="relative z-20">
-          <div className="flex items-center gap-4">
-            <Image src="/logo.png" alt="SeekOffer" width={58} height={58} className="h-14 w-14 rounded-2xl bg-white object-cover shadow-lg" />
-            <div>
-              <div className="text-2xl font-semibold tracking-tight">SeekOffer</div>
-            </div>
-          </div>
-
-          <h3 className="mt-20 text-[36px] font-semibold leading-[1.25] tracking-tight">
-            一个账号
-            <br />
-            掌握你的申请<span className="text-emerald-200">全进度</span>
-          </h3>
-          <p className="mt-5 text-base leading-7 text-white/72">科学规划 · 高效跟进 · 结果尽在掌握</p>
-
-          <div className="relative z-20 mt-12 space-y-8">
-            <AuthFeature
-              icon={<CalendarCheck className="h-6 w-6" />}
-              title="全流程申请管理"
-              description="从选校到录取，关键节点清晰可见"
-            />
-            <AuthFeature
-              icon={<BarChart3 className="h-6 w-6" />}
-              title="进度可视化"
-              description="实时更新状态，重要提醒不错过"
-            />
-            <AuthFeature
-              icon={<BellRing className="h-6 w-6" />}
-              title="关键信息提醒"
-              description="截止时间、材料反馈及时通知"
-            />
-          </div>
-
-          {allowGuest ? (
-            <button
-              type="button"
-              onClick={() => void runTask('guest', () => signInAsGuest())}
-              disabled={pending === 'guest'}
-              className="mt-12 inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-white/34 bg-white/10 px-5 text-base font-semibold text-white transition hover:bg-white/16 disabled:opacity-60"
-            >
-              {pending === 'guest' ? <LoaderCircle className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
-              {pending === 'guest' ? '进入中...' : '先试用态浏览'}
-            </button>
-          ) : null}
-        </div>
-
-        <div className="pointer-events-none absolute bottom-14 left-24 z-0 h-40 w-56 rotate-[-8deg] rounded-[28px] border border-white/24 bg-white/12 p-6 opacity-55 shadow-[0_22px_60px_rgba(0,0,0,0.2)] backdrop-blur">
-          <div className="h-4 w-28 rounded-full bg-white/55" />
-          <div className="mt-5 h-3 w-36 rounded-full bg-emerald-100/55" />
-          <div className="mt-4 h-3 w-24 rounded-full bg-white/40" />
-          <CheckCircle2 className="absolute -right-4 -bottom-4 h-14 w-14 rounded-full bg-white p-3 text-emerald-500 shadow-2xl" />
-        </div>
-      </aside>
-
-      <form className="relative px-7 py-8 sm:px-12 sm:py-11 lg:px-14" onSubmit={handleFormSubmit}>
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute right-6 top-6 inline-flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-800"
-            aria-label="关闭"
-          >
-            <X className="h-6 w-6" />
+    <section className="relative mx-auto w-full max-w-[456px] bg-white text-[14px]">
+      <form className="px-5 py-7 sm:p-[32px]" onSubmit={handleFormSubmit}>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="关闭"
+            className="absolute right-3 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 sm:right-5">
+            <X size={20} />
           </button>
-        ) : null}
-
-        <div className="pr-12">
-          <div className="grid grid-cols-2 border-b border-slate-200 text-center">
-            <button
-              type="button"
-              onClick={() => switchToLogin('password')}
-              className={`relative min-h-16 text-2xl font-semibold transition ${
-                passwordMode === 'login' ? 'text-brand' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              登录
-              {passwordMode === 'login' ? <span className="absolute bottom-[-1px] left-8 right-8 h-0.5 rounded-full bg-brand" /> : null}
-            </button>
-            <button
-              type="button"
-              onClick={switchToRegister}
-              className={`relative min-h-16 text-2xl font-semibold transition ${
-                passwordMode === 'register' ? 'text-brand' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              注册
-              {passwordMode === 'register' ? <span className="absolute bottom-[-1px] left-8 right-8 h-0.5 rounded-full bg-brand" /> : null}
-            </button>
+        )}
+        <div className="flex items-center gap-3 pr-9 text-[20px] font-semibold text-brand">
+          <Image src="/logo.png" alt="" width={42} height={42} className="rounded-xl" />
+          {projectTitle ? '保存到申请清单' : '寻鹿 Seekoffer'}
+        </div>
+        {projectTitle && (
+          <p className="mt-3 rounded-xl bg-[#eff6f3] px-4 py-3 text-[14px] leading-6 text-brand [overflow-wrap:anywhere]">
+            {projectTitle}
+          </p>
+        )}
+        {passwordMode === 'login' ? (
+          <div role="group" aria-label="登录方式" className="mt-4 flex gap-7 border-b border-slate-200">
+            {(['password', 'otp'] as const).map(option => (
+              <button key={option} type="button" disabled={!!pending} aria-pressed={activeView === option}
+                className="-mb-px min-h-[44px] border-b-2 border-transparent text-[15px] font-semibold text-slate-500 transition hover:text-brand aria-pressed:border-brand aria-pressed:text-brand"
+                onClick={() => switchToLogin(option)}>
+                {option === 'password' ? '密码登录' : '验证码登录'}
+              </button>
+            ))}
           </div>
-        </div>
+        ) : <h3 className="mt-5 text-[18px] font-semibold text-ink">注册寻鹿账号</h3>}
 
-        <p className="mt-9 text-base leading-7 text-slate-600">{formIntro}</p>
-
-        <div className="mt-7 inline-flex rounded-2xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              resetFeedback();
-              setActiveView('password');
-            }}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold transition ${
-              activeView === 'password' ? 'bg-white text-brand shadow-sm' : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <LockKeyhole className="h-4 w-4" />
-            密码
-          </button>
-          <button
-            type="button"
-            onClick={() => switchToLogin('otp')}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold transition ${
-              activeView === 'otp' ? 'bg-white text-brand shadow-sm' : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Mail className="h-4 w-4" />
-            验证码
-          </button>
-        </div>
-
-        <div className="mt-8 space-y-6">
+        <div className="mt-4 space-y-4">
           <label className="block">
-            <span className="text-base font-medium text-slate-800">{accountLabel}</span>
+            <span className="font-medium text-slate-700">{accountLabel}</span>
             <IconInput icon={<Mail className="h-5 w-5" />}>
               <input
                 type={AUTH_ENABLE_PHONE ? 'text' : 'email'}
@@ -962,20 +808,20 @@ export function LoginMethodPanel({
                   resetSignupChallenge();
                 }}
                 placeholder={accountPlaceholder}
-                className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-400"
+                className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-slate-400"
               />
             </IconInput>
-            <span className={`mt-2 block text-sm ${isEmailAccount ? 'text-emerald-600' : account.trim() ? 'text-amber-700' : 'text-slate-500'}`}>
-              {helperText}
-            </span>
+            {account.trim() && !isEmailAccount && !AUTH_ENABLE_PHONE && (
+              <span className="mt-1.5 block text-[13px] text-amber-700">{helperText}</span>
+            )}
           </label>
 
           {activeView === 'password' ? (
-            <div className="space-y-6">
+            <div className="space-y-4">
               {!signupCodeSent ? (
                 <>
                   <label className="block">
-                    <span className="text-base font-medium text-slate-800">密码</span>
+                    <span className="font-medium text-slate-700">密码</span>
                     <IconInput icon={<KeyRound className="h-5 w-5" />}>
                       <input
                         type={showPassword ? 'text' : 'password'}
@@ -986,22 +832,22 @@ export function LoginMethodPanel({
                           resetFeedback();
                         }}
                         placeholder="请输入密码"
-                        className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-400"
+                        className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-slate-400"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((current) => !current)}
-                        className="text-slate-400 transition hover:text-slate-600"
+                        className="-mr-2 grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-500 hover:text-brand"
                         aria-label={showPassword ? '隐藏密码' : '显示密码'}
                       >
-                        <Eye className="h-5 w-5" />
+                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                       </button>
                     </IconInput>
                   </label>
 
                   {passwordMode === 'register' ? (
                     <label className="block">
-                      <span className="text-base font-medium text-slate-800">确认密码</span>
+                      <span className="font-medium text-slate-700">确认密码</span>
                       <IconInput icon={<KeyRound className="h-5 w-5" />}>
                         <input
                           type={showPassword ? 'text' : 'password'}
@@ -1012,18 +858,18 @@ export function LoginMethodPanel({
                             resetFeedback();
                           }}
                           placeholder="再次输入密码"
-                          className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-400"
+                          className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-slate-400"
                         />
                       </IconInput>
                     </label>
                   ) : (
-                    <div className="flex items-center justify-between gap-3 text-base">
-                      <label className="inline-flex items-center gap-3 text-slate-500">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 text-slate-600">
                         <input
                           type="checkbox"
                           checked={rememberMe}
                           onChange={(event) => setRememberMe(event.target.checked)}
-                          className="h-5 w-5 rounded border-slate-300"
+                          className="h-4 w-4 rounded border-slate-300 accent-brand"
                         />
                         记住我
                       </label>
@@ -1042,7 +888,7 @@ export function LoginMethodPanel({
               ) : null}
 
               {passwordMode === 'register' && signupCodeSent ? (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 [overflow-wrap:anywhere]">
                   <div className="flex items-start gap-2 text-sm leading-6 text-emerald-800">
                     <Mail className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>
@@ -1074,56 +920,48 @@ export function LoginMethodPanel({
                 </div>
               ) : null}
 
-              <PrimaryButton
-                icon={
-                  passwordMode === 'login' ? (
-                    <ArrowRight className="h-5 w-5" />
-                  ) : signupCodeSent ? (
-                    <ShieldCheck className="h-5 w-5" />
-                  ) : (
-                    <UserPlus className="h-5 w-5" />
-                  )
-                }
-                pending={passwordPending}
-              >
+              <PrimaryButton pending={passwordPending} disabled={!!pending}>
                 {passwordPending ? '处理中...' : passwordActionLabel}
               </PrimaryButton>
             </div>
           ) : (
-            <div className="space-y-6">
-              <div className="flex gap-3">
-                <IconInput icon={<ShieldCheck className="h-5 w-5" />}>
-                  <input
-                    value={otpCode}
-                    onChange={(event) => {
-                      setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6));
-                      resetFeedback();
-                    }}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    placeholder="6 位验证码"
-                    className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-400"
-                  />
-                </IconInput>
-                <button
-                  type="button"
-                  onClick={() => void handleSendCode()}
-                  disabled={pending === 'send-code' || resendIn > 0}
-                  className="mt-3 inline-flex h-[64px] shrink-0 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:text-slate-400"
-                >
-                  {pending === 'send-code' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
-                  {resendIn > 0 ? `${resendIn}s` : otpSent ? '重发' : '发送'}
-                </button>
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="web-otp" className="font-medium text-slate-700">邮箱验证码</label>
+                <div className="flex gap-2">
+                  <IconInput icon={<ShieldCheck className="h-5 w-5" />}>
+                    <input
+                      id="web-otp"
+                      value={otpCode}
+                      onChange={(event) => {
+                        setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                        resetFeedback();
+                      }}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="6 位验证码"
+                      className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-slate-400"
+                    />
+                  </IconInput>
+                  <button
+                    type="button"
+                    onClick={() => void handleSendCode()}
+                    disabled={pending === 'send-code' || resendIn > 0}
+                    className="mt-2 inline-flex h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:text-slate-400"
+                  >
+                    {pending === 'send-code' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+                    {resendIn > 0 ? `${resendIn}s` : otpSent ? '重发' : '发送验证码'}
+                  </button>
+                </div>
               </div>
-
-              <PrimaryButton icon={<ShieldCheck className="h-5 w-5" />} pending={pending === 'verify-code'}>
-                {pending === 'verify-code' ? '验证中...' : '验证码登录'}
+              <PrimaryButton pending={pending === 'verify-code'} disabled={!!pending || otpCode.length !== 6}>
+                {pending === 'verify-code' ? '验证中...' : projectTitle ? '验证并保存' : '验证并登录'}
               </PrimaryButton>
             </div>
           )}
         </div>
 
-        <div className="mt-5 min-h-12">
+        <div className="mt-3 space-y-3">
           {message ? (
             <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-700">
               {message}
@@ -1134,32 +972,29 @@ export function LoginMethodPanel({
               {error}
             </div>
           ) : null}
-          {!message && !error ? (
-            <p className="text-sm leading-6 text-slate-500">
-              登录即代表你已同意 <span className="font-semibold text-brand">《用户协议》</span> 与{' '}
-              <span className="font-semibold text-brand">《隐私政策》</span>
-            </p>
-          ) : null}
-        </div>
-
-        <div className="mt-3">
-          {passwordMode === 'login' ? (
-            <button
-              type="button"
-              onClick={switchToRegister}
-              className="inline-flex min-h-14 w-full items-center justify-center rounded-2xl border border-slate-200 bg-white text-base font-semibold text-slate-600 transition hover:border-brand/40 hover:text-brand"
-            >
-              还没有账号？<span className="ml-2 text-brand">立即注册</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => switchToLogin('password')}
-              className="inline-flex min-h-14 w-full items-center justify-center rounded-2xl border border-slate-200 bg-white text-base font-semibold text-slate-600 transition hover:border-brand/40 hover:text-brand"
-            >
-              已有账号？<span className="ml-2 text-brand">现在登录</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-x-4 text-brand">
+            {passwordMode === 'login' ? (
+              <button type="button" onClick={switchToRegister} disabled={!!pending} className="min-h-9 hover:underline">
+                注册新账号
+              </button>
+            ) : (
+              <button type="button" onClick={() => switchToLogin('password')} disabled={!!pending} className="min-h-9 hover:underline">
+                已有账号？返回登录
+              </button>
+            )}
+            {allowGuest ? (
+              <button type="button" onClick={() => void runTask('guest', () => signInAsGuest())} disabled={!!pending}
+                className="inline-flex min-h-9 items-center gap-2 hover:underline">
+                {pending === 'guest' && <LoaderCircle size={16} className="animate-spin" />}
+                访客体验
+              </button>
+            ) : null}
+          </div>
+          <p className="text-center text-[13px] leading-6 text-slate-500">
+            {passwordMode === 'login' ? '登录' : '注册'}即表示同意
+            <a className="text-brand hover:underline" href="/terms/" target="_blank" rel="noopener noreferrer">《用户协议》</a>
+            和<a className="text-brand hover:underline" href="/privacy/" target="_blank" rel="noopener noreferrer">《隐私政策》</a>
+          </p>
         </div>
       </form>
     </section>

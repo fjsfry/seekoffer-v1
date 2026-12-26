@@ -95,7 +95,9 @@ export async function readNoticeMetadata(db: D1Database, now: number) {
       schools.set(name, college);
     }
     college.total++;
-    if (active && !['已截止', '已结束'].includes(status)) college.active++;
+    // Match the public directory's effective status for the same point in time.
+    const effectiveStatus = near ? '即将截止' : status || '报名中';
+    if (active && (effectiveStatus === '报名中' || effectiveStatus === '即将截止')) college.active++;
     if (type === '夏令营') college.summer++;
     if (type === '预推免') college.pre++;
     if (type === '推免') college.push++;

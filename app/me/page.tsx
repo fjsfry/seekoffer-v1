@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   BookCheck,
   CalendarDays,
@@ -72,6 +73,8 @@ const emptyProfile: UserProfile = {
   targetMajor: '',
   targetRegion: ''
 };
+
+const WebsiteFillAssistant = dynamic(() => import('@/components/website-fill-assistant'), { ssr: false });
 
 type WorkbenchTypeFilter = '全部' | '夏令营' | '预推免' | '正式推免' | '宣讲会' | '入营名单';
 type WorkbenchRangeFilter = '全部' | '985' | '211' | '双一流' | '其他';
@@ -1001,6 +1004,20 @@ function AccountWorkspace({ owner, session }: { owner: string; session: UserSess
                   <ManualProjectEntryCard compact />
                 </div>
               </details>
+
+              {session && session.authProvider !== 'anonymous' && !rowsLoading && !unavailable ? (
+                <WebsiteFillAssistant
+                  key={JSON.stringify([session.userId, session.authSessionId])}
+                  session={session}
+                  applications={applicationPreview.map(({ item, project }) => ({
+                    id: item.userProjectId,
+                    owner: item.userId,
+                    title: normalizeNoticeTitle(project.projectName, 100),
+                    school: getDisplaySchoolName(project.schoolName),
+                    department: getDisplayNoticeDepartment(project)
+                  }))}
+                />
+              ) : null}
 
               <div className="mt-5 grid gap-3">
                 {rowsLoading && !rows.length ? (

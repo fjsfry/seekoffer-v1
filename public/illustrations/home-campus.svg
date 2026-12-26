@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 350" fill="none" stroke="#31716b" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <linearGradient id="wash" x2="0" y2="1">
+      <stop stop-color="#77b9a8" stop-opacity=".56"/>
+      <stop offset="1" stop-color="#96ccbb" stop-opacity=".08"/>
+    </linearGradient>
+    <pattern id="windows" width="16" height="24" patternUnits="userSpaceOnUse">
+      <path d="M4 21V8a4 4 0 0 1 8 0v13ZM8 6v15M4 10h8M2 21h12" fill="#d5e5df" stroke-width="1.1"/>
+    </pattern>
+    <g id="tree">
+      <path fill="#cee7dc" d="M-6-14Q-26-16-18-32Q-26-43-14-51Q-12-68 0-69Q12-68 12-54Q24-45 17-34Q26-18 7-14Z"/>
+      <path d="M0 0v-50M0-24l12-11M0-32l-8-8M0-39l6-7"/>
+    </g>
+    <g id="pines">
+      <use href="#tree" transform="translate(-28 0) scale(.78)"/>
+      <use href="#tree" transform="scale(.94 1.25)"/>
+      <use href="#tree" transform="translate(25 0) scale(.66)"/>
+    </g>
+    <g id="bird" stroke-width="2"><path d="M0 0q8 0 12 6Q16-3 29-5"/></g>
+    <g id="wing">
+      <path d="M0 0v-74h111V0" fill="#f5faf7"/>
+      <path d="M-6-72l20-19h87l14 19Z" fill="#9fcbbf"/>
+      <path d="M-3-68h117M0-39h111M0-14h111"/>
+      <path fill="url(#windows)" stroke="none" d="M7-66h96v51H7z"/>
+    </g>
+    <g id="column" fill="#f6fbf8">
+      <path d="M-4 0v-54h8V0M-7-54v-4H7v4ZM-6 0v-4H6v4Z"/>
+    </g>
+    <g id="eave">
+      <path fill="#a6cfc1" d="M-21-13Q-34-2-54-6L-39 1H39L54-6Q34-2 21-13Z"/>
+      <path d="M-40 2l5 3h70l5-3M-22-9L-35-4M22-9L35-4M-11-9l-6 6M11-9l6 6M0-9v6"/>
+    </g>
+    <g id="floor">
+      <path fill="#f4faf7" d="M-28-23H28L30 0H-30Z"/>
+      <path d="M-21-18v15M21-18v15M-12-18v15M12-18v15M-4-4v-8a4 4 0 0 1 8 0v8M-29-4h58"/>
+      <use href="#eave"/>
+    </g>
+  </defs>
+  <!-- Distant shores -->
+  <g fill="url(#wash)" stroke-width="1" stroke-opacity=".45">
+    <path d="M0 161Q47 164 96 203T208 223Q258 176 294 200T368 232Q404 206 453 236T604 277H0"/>
+    <path d="M1440 147Q1393 161 1350 198T1250 209Q1203 179 1160 209T1080 230Q1020 212 952 253L843 278H1440"/>
+    <path d="M0 219Q51 183 115 227L237 258Q332 209 395 250T582 280H0M1440 216Q1346 181 1283 231T1142 251Q1066 218 990 263L875 280H1440"/>
+  </g>
+  <g opacity=".86">
+    <use href="#bird" x="260" y="104"/>
+    <use href="#bird" transform="translate(300 86) scale(.66)"/>
+    <use href="#bird" transform="translate(1121 123) scale(.74)"/>
+    <use href="#bird" transform="translate(1152 104) scale(.95)"/>
+  </g>
+  <!-- Clock tower and library -->
+  <g transform="translate(187 281)">
+    <use href="#pines" transform="translate(-153 -7) scale(1.15)"/>
+    <use href="#pines" transform="translate(147 -4) scale(.95)"/>
+    <use href="#wing" x="-149"/>
+    <use href="#wing" x="38"/>
+    <path fill="#f6fbf9" d="M-30-80v-64h60v64Z"/>
+    <path fill="#a6cfc1" d="M-36-144l15-13h42l15 13Z"/>
+    <path fill="#f6fbf9" d="M-17-157v-25h34v25Z"/>
+    <path d="M-22-182Q-3-190 0-205Q3-190 22-182ZM0-205v-9M-8-159v-17a8 8 0 0 1 16 0v17Z" fill="#9cc4ba"/>
+    <path d="M-21-179h42M-34-140h68M-23-137v38M23-137v38M-30-101h60"/>
+    <circle cy="-121" r="15" fill="#e2f1ec"/>
+    <path d="M0-132v11l8 3M-11-121h2M11-121H9M0-110v-2" stroke-width="2"/>
+    <path d="M-58-10v-65H58v65" fill="#e5f1ec"/>
+    <path d="M-65-75L0-102L65-75ZM-48-78L0-97L48-78Z" fill="#f7fbf8"/>
+    <path d="M-60-74v6H60v-6ZM-10-10v-29a10 10 0 0 1 20 0v29M0-47v36"/>
+    <circle cy="-87" r="4"/>
+    <use href="#column" x="-50" y="-10"/><use href="#column" x="-30" y="-10"/><use href="#column" x="-12" y="-10"/>
+    <use href="#column" x="12" y="-10"/><use href="#column" x="30" y="-10"/><use href="#column" x="50" y="-10"/>
+    <path d="M-60-10H60L72 0H-72ZM-64-6H64M-68-3H68" fill="#f6fbf9"/>
+    <use href="#pines" transform="translate(-105 0) scale(.64)"/>
+    <use href="#tree" transform="translate(94 0) scale(.61)"/>
+    <use href="#pines" transform="translate(181 0) scale(.68)"/>
+  </g>
+  <!-- Lakeside pagoda and bridge -->
+  <g transform="translate(1252 281)">
+    <use href="#pines" transform="translate(112 -4) scale(1.24)"/>
+    <use href="#pines" transform="translate(-85 -4) scale(.82)"/>
+    <path fill="#f4faf7" d="M-42 0v-48h84V0M-28-45V0M28-45V0M-10 0v-24a10 10 0 0 1 20 0V0"/>
+    <use href="#floor" transform="translate(0 -45) scale(1.35)"/>
+    <use href="#floor" transform="translate(0 -72) scale(1.22)"/>
+    <use href="#floor" transform="translate(0 -96) scale(1.1)"/>
+    <use href="#floor" transform="translate(0 -118) scale(.99)"/>
+    <use href="#floor" transform="translate(0 -138) scale(.88)"/>
+    <use href="#floor" transform="translate(0 -156) scale(.78)"/>
+    <path fill="#a0c8bc" d="M-34-177Q-19-175 0-202Q19-175 34-177L24-172H-24Z"/>
+    <path d="M0-201v-22M-4-205h8M-3-210h6M-2-215h4"/>
+    <use href="#pines" transform="translate(56 0) scale(.8)"/>
+    <use href="#tree" transform="translate(-55 0) scale(.73)"/>
+    <use href="#pines" transform="translate(165 0) scale(.82)"/>
+    <path d="M-330 0Q-224-62-118 0H-153Q-176-23-195 0H-201Q-224-42-247 0H-253Q-272-23-295 0Z" fill="#e0eee7"/>
+    <path d="M-325-11Q-224-70-123-11M-310-21v11M-283-34v12M-254-40v12M-224-44v12M-194-40v12M-165-34v12M-138-21v11"/>
+  </g>
+  <path d="M0 282H485m14 0h109m268 0h564M41 291h263m25 2h94m-242 8h119M70 307h71m49 4h59m-91 8h42M912 292h102m44-1h234m25 3h77m-302 9h79m20-2h124m-114 9h66m-35 7h52" opacity=".75"/>
+</svg>

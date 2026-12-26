@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   canMigrateLegacyApplicationItems,
   canMigrateLegacyManualProjectItems,
   getWorkspaceStorageKeys,
-  getWorkspaceStorageOwner
+  getWorkspaceStorageOwner,
+  readLocalApplicationSummary
 } from '@/lib/workspace-storage';
 
 const projectRoot = resolve(import.meta.dirname, '..');
@@ -112,6 +113,30 @@ describe('workspace storage ownership', () => {
         'member-a'
       )
     ).toBe(false);
+  });
+
+  it('reads only the active account’s totals without migrating or writing any records', () => {
+    const owner = { kind: 'member', userId: 'member-a' } as const;
+    const records = [
+      { userId: 'member-a', projectId: 'one', materialsProgress: 100 },
+      { userId: 'member-a', projectId: 'two', materialsProgress: 60 },
+      { userId: 'member-b', projectId: 'other', materialsProgress: 100 }
+    ];
+    const getItem = vi.fn().mockReturnValue(JSON.stringify({ owner, items: records, version: 2 }));
+    const setItem = vi.fn();
+    vi.stubGlobal('window', { localStorage: { getItem, setItem } });
+    try {
+      expect(readLocalApplicationSummary(owner)).toEqual({ total: 2, ready: 1 });
+      expect(readLocalApplicationSummary({ kind: 'member', userId: 'member-b' })).toBeNull();
+      expect(readLocalApplicationSummary({ kind: 'anonymous' })).toBeNull();
+      expect(readLocalApplicationSummary({ kind: 'local' })).toBeNull();
+      getItem.mockReturnValue(null);
+      expect(readLocalApplicationSummary(owner)).toBeNull();
+      expect(getItem).not.toHaveBeenCalledWith('seekoffer-my-application-table');
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('validates the payload owner and record owner again when reading and writing scoped caches', async () => {

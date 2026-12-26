@@ -90,6 +90,7 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   for (const [width, height] of [
     [1440, 900],
+    [1280, 720],
     [390, 844]
   ]) {
     const page = await localPage(width, height);
@@ -104,18 +105,94 @@ try {
       .getByText(preview.count + '+', { exact: true })
       .first()
       .waitFor();
-    await page.getByRole('link', { name: '打开申请工作台', exact: true }).waitFor();
-    await page.getByRole('heading', { name: '我的申请工作台' }).waitFor();
-    await page.locator('[data-home-hero] img').evaluate((img) => img.decode());
-    await page.locator('main a[href*="/notices/baoyantongzhi-"]').first().waitFor();
+    const hero = page.locator('[data-home-hero]');
+    const title = hero.getByRole('heading', { level: 1, name: /保研申请/ });
+    await title.waitFor();
+    const workspace = hero.getByRole('link', { name: '申请工作台', exact: true });
+    await workspace.waitFor();
+    assert.match(await workspace.getAttribute('href'), /^\/me\/?$/);
+    const shortcuts = hero.getByRole('navigation', { name: '按申请阶段和截止时间查通知' });
+    for (const [name, type] of [['夏令营', '夏令营'], ['预推免', '预推免'], ['正式推免', '推免']]) {
+      const link = shortcuts.getByRole('link', { name, exact: true });
+      await link.waitFor();
+      const target = new URL(await link.getAttribute('href'), preview.url);
+      assert.match(target.pathname, /^\/notices\/?$/);
+      assert.equal(target.searchParams.get('type'), type);
+    }
+    assert.match(await shortcuts.getByRole('link', { name: '近 7 天截止' }).getAttribute('href'), /^\/deadlines\/?$/);
+    const header = page.getByRole('banner');
+    if (width < 1024) await header.getByRole('button', { name: '打开导航菜单' }).click();
+    const download = header.locator('a[href^="/download"]:visible');
+    await download.waitFor();
+    assert.match(await download.getAttribute('href'), /^\/download\/?$/);
+    if (width < 1024) await page.keyboard.press('Escape');
+    assert.equal(await hero.locator('button, input, li').count(), 0, 'No secondary panel in the hero');
+    const heading = await title.boundingBox();
+    const action = await workspace.boundingBox();
+    assert.ok(heading.y + heading.height <= action.y && action.y + action.height <= height);
+    const noticeLink = hero.getByRole('link', { name: '进入通知库', exact: true });
+    assert.match(await noticeLink.getAttribute('href'), /^\/notices\/?$/);
+    const primary = await noticeLink.boundingBox();
+    assert.ok(Math.abs((primary.x + action.x + action.width) / 2 - width / 2) < 2, 'Actions centered');
+    assert.equal(await page.getByRole('region', { name: '数据概览' }).getByRole('link').count(), 4);
+    const home = page.getByRole('main');
+    await home.getByRole('button', { name: '分阶段统计' }).click();
+    const byStage = home.getByRole('table', { name: '热门院校分阶段统计' });
+    assert.equal(await byStage.locator('tbody tr').first().locator('td').count(), 5);
+    await home.getByRole('button', { name: '院校概览' }).click();
+    const schoolCards = home.getByRole('list', { name: '热门院校通知统计' });
+    await schoolCards.waitFor();
+    const cards = schoolCards.getByRole('listitem');
+    assert.equal(await cards.count(), 6);
+    assert.equal(await schoolCards.getByRole('link', { name: /查看.+全部通知/ }).count(), 6);
+    const card = cards.first();
+    const schoolTarget = new URL(await card.getByRole('link', { name: /查看.+全部通知/ }).getAttribute('href'), preview.url);
+    assert.ok(schoolTarget.searchParams.get('school'));
+    assert.equal(schoolTarget.searchParams.get('schoolMatch'), 'exact');
+    assert.equal(schoolTarget.searchParams.has('status'), false);
+    const summer = new URL(await card.getByRole('link', { name: /夏令营 .+ 条/ }).getAttribute('href'), preview.url);
+    assert.equal(summer.searchParams.get('school'), schoolTarget.searchParams.get('school'));
+    assert.equal(summer.searchParams.get('type'), '夏令营');
+    assert.equal(summer.searchParams.get('schoolMatch'), 'exact');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const activity = home.getByRole('region', { name: '最新通知', exact: true });
+    const detail = activity.getByRole('listitem').first().getByRole('link');
+    await detail.waitFor();
+    const fromList = new URL(await detail.getAttribute('href'), preview.url);
+    assert.equal(fromList.searchParams.get('returnTo'), '/#home-latest');
+    assert.ok((await detail.locator('p').innerText()).length > 0, 'Homepage shows full notice titles');
+    await home.getByRole('heading', { name: /截止提醒.*近 7 天/ }).waitFor();
+    const features = home.getByRole('region', { name: '为什么选择寻鹿' });
+    assert.equal(await features.getByRole('listitem').count(), 6);
+    const steps = home.getByRole('region', { name: /三步开始/ });
+    assert.equal(await steps.locator('ol').getByRole('listitem').count(), 3);
+    assert.equal(await steps.locator('ul').getByRole('listitem').count(), 5);
+    assert.match(await steps.getByRole('link', { name: /Windows 桌面端/ }).getAttribute('href'), /^\/download\/?$/);
+    const shortcutsPanel = home.getByRole('region', { name: '我的申请工作台' });
+    for (const view of ['applications', 'schedule', 'contacts']) {
+      await shortcutsPanel.locator('a[href*="view=' + view + '"]').waitFor();
+    }
+    const libraries = home.getByRole('region', { name: '院校与资源' });
+    for (const route of ['colleges', 'resources']) {
+      await libraries.locator('a[href^="/' + route + '"]').waitFor();
+    }
     await checkPage(page, label('home'));
-    await page.getByRole('link', { name: '进入通知库', exact: true }).click();
+    await detail.click();
+    await page.getByRole('link', { name: '返回首页', exact: true }).click();
+    await detail.waitFor();
+    assert.equal(new URL(page.url()).hash, '#home-latest');
+    await hero.getByRole('link', { name: '进入通知库', exact: true }).click();
     await page
       .getByText(/共 [\d,]+ 条结果/)
       .first()
       .waitFor();
     assert.equal(await page.getByText(/本地历史资料|通知加载失败/).count(), 0);
     await checkPage(page, label('notices'));
+    await page.getByRole('heading', { name: '通知库', exact: true }).waitFor();
+    await page.getByText('快捷筛选', { exact: true }).waitFor();
+    await page.getByText('截止提醒', { exact: true }).first().waitFor();
+    await page.locator('main article').first().waitFor();
+    assert.equal(await page.getByText('急', { exact: true }).count(), 0);
     const search = page.getByPlaceholder('搜索学校 / 学院 / 专业关键词');
     const lookup = page.waitForResponse(
       (response) =>
@@ -130,7 +207,51 @@ try {
     await page.waitForURL((url) => url.pathname.includes('baoyantongzhi-'));
     await page.getByRole('heading', { level: 1 }).first().waitFor();
     await checkPage(page, label('notice-detail'));
+    const source = page.getByRole('link', { name: '查看完整通知', exact: true });
+    await source.waitFor();
+    assert.ok(await source.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    const save = page.getByRole('button', { name: /^(保存参考|加入申请清单)$/ });
+    await save.click();
+    const saveDialog = page.getByRole('dialog');
+    await saveDialog.getByText(/温州医科大学/).waitFor();
+    const submit = saveDialog.getByRole('button', { name: '登录并保存' });
+    assert.ok(await submit.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await page.keyboard.press('Escape');
+    await saveDialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.matches('main button'));
+    await save.evaluate(el => {
+      if (el !== document.activeElement) throw Error('Dismissed login must return focus to save');
+    });
     assert.ok(href?.startsWith('/notices/'));
+    await page.getByRole('link', { name: '返回通知库', exact: true }).click();
+    await page.getByText(/共 [\d,]+ 条结果/).first().waitFor();
+    assert.equal(await search.inputValue(), '温州医科大学');
+    assert.equal(new URL(page.url()).searchParams.get('q'), '温州医科大学');
+    if (width === 1280) {
+      await page.getByRole('button', { name: '重置筛选' }).click();
+      await page.getByRole('button', { name: '高级筛选' }).click();
+      await page.getByRole('combobox', { name: '学校', exact: true }).selectOption({label: '北京大学'});
+      await page.getByRole('button', { name: '收起筛选' }).click();
+      await page.getByRole('button', { name: '清除北京大学' }).waitFor();
+      await page.getByRole('button', { name: '下一页' }).click();
+      await page.waitForURL(url => url.searchParams.get('page') === '2');
+      const target = page.locator('main article').nth(4);
+      await target.scrollIntoViewIfNeeded();
+      const openDetail = target.getByRole('link', { name: '查看详情' });
+      // Record the viewport at the click, after any automatic scrolling by the browser.
+      const position = { id: await target.getAttribute('id'), y: -1 };
+      await page.exposeFunction('recordNoticePosition', y => { position.y = y; });
+      await openDetail.evaluate(el => el.addEventListener('click', () => window.recordNoticePosition(window.scrollY),
+        { capture: true, once: true }));
+      await openDetail.click();
+      assert.ok(position.y > 0);
+      await page.getByRole('link', { name: '返回通知库' }).click();
+      await page.waitForFunction(({id,y}) => document.getElementById(id) && Math.abs(scrollY - y) < 3, position);
+      assert.equal(new URL(page.url()).searchParams.get('page'), '2');
+      assert.equal(new URL(page.url()).searchParams.get('school'), '北京大学');
+      await page.getByRole('button', { name: '清除北京大学' }).click();
+      await page.waitForURL(url => !url.searchParams.has('school') && !url.searchParams.has('page'));
+    }
     await visit(page, '/download/');
     await page.locator('img[src*="seekoffer-workbench-download"]').scrollIntoViewIfNeeded();
     await page.waitForFunction(
@@ -174,7 +295,7 @@ try {
   );
   await visit(page, '/notices/' + staticId + '/');
   await page.getByText('通知详情暂不可用').waitFor();
-  assert.equal(await page.getByText('加入工作台', { exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: /^(加入工作台|加入申请清单|保存参考)$/ }).count(), 0);
   await page.route(preview.apiUrl + '/v1/notices?*', (route) => route.abort());
   await visit(page, '/notices/');
   await page.getByText(/本地历史资料/).waitFor();
@@ -347,6 +468,17 @@ async function checkMemberFlows() {
   await page.unroute(applications);
   await visit(page, '/me/');
   await page.getByRole('tab', { name: /申请清单.*7 个项目/ }).waitFor();
+  const requestCount = requests.filter(([path]) => path === '/v1/me/applications').length;
+  await visit(page, '/');
+  const memberHero = page.locator('[data-home-hero]');
+  await memberHero.getByRole('link', { name: '申请工作台' }).waitFor();
+  assert.equal(await memberHero.locator('button, input, li').count(), 0);
+  await checkPage(page, 'member-home');
+  await page.evaluate(() => sessionStorage.setItem('fixture-name', 'beta'));
+  await visit(page, '/');
+  await memberHero.getByRole('link', { name: '申请工作台' }).waitFor();
+  assert.equal(await memberHero.getByText('本机记录').count(), 0);
+  assert.equal(requests.filter(([path]) => path === '/v1/me/applications').length, requestCount);
   assert.deepEqual(
     requests.filter(([, , status]) => status >= 400),
     []

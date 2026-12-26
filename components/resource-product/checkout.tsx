@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { CheckCircle2, ChevronRight, LockKeyhole, RefreshCw, X } from 'lucide-react';
+import { CheckCircle2, ChevronRight, RefreshCw, X } from 'lucide-react';
 import { prepareResourceOrder, validateResourceReceipt } from '@/lib/resource-order-intent';
 import { useResourceOrderStatus } from '@/hooks/use-resource-order-status';
 import { formatCny } from '@/lib/resource-products';
@@ -122,7 +122,7 @@ export default function ProductCheckout({
     try {
       const result = await simulateResourcePayment(order.orderNo, accessToken);
       setOrder(result.order);
-      setNotice('支付已完成，正在打开资源交付页。');
+      setNotice('支付成功，正在打开订单页。');
       router.push(`/resources/order-success?order=${encodeURIComponent(order.orderNo)}&payment=local`);
     } catch (paymentError) {
       setError(readableError(paymentError));
@@ -139,7 +139,7 @@ export default function ProductCheckout({
       const method = order.payment?.payMethod === 'alipay' ? 'alipay' : 'wx';
       const result = await createResourcePayment(order.orderNo, accessToken, method);
       setOrder(result.order);
-      setNotice('支付已重新准备好，请扫描下方二维码完成付款。');
+      setNotice('二维码已更新，请扫码付款。');
     } catch (paymentError) {
       setError(readableError(paymentError));
     } finally {
@@ -162,7 +162,10 @@ export default function ProductCheckout({
   const checkoutPanel = (
     <section className={s.checkoutBody}>
       {catalogNotice ? (
-        <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
+        <div
+          className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800"
+          role="status"
+        >
           {catalogNotice}
         </div>
       ) : null}
@@ -172,7 +175,10 @@ export default function ProductCheckout({
         </div>
       ) : null}
       {notice ? (
-        <div className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800" role="status">
+        <div
+          className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800"
+          role="status"
+        >
           {notice}
         </div>
       ) : null}
@@ -180,12 +186,12 @@ export default function ProductCheckout({
       {!hasOrder ? (
         pricePending ? (
           <div className="mt-6 rounded-2xl bg-slate-50 px-4 py-4 text-sm leading-6 text-slate-600">
-            商品价格和正式文件清单确认后，这里会开启站内支付与下载交付。
+            资料包暂未开售，请稍后再来。
           </div>
         ) : (
           <form className="mt-6 space-y-4" onSubmit={submitCheckout}>
             <label className="block">
-              <span className="text-sm font-semibold text-slate-700">接收订单的邮箱</span>
+              <span className="text-sm font-semibold text-slate-700">联系邮箱</span>
               <input
                 value={contactValue}
                 onChange={(event) => setContactValue(event.target.value)}
@@ -195,9 +201,7 @@ export default function ProductCheckout({
                 placeholder="you@example.com"
                 className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-brand/40 focus:ring-4 focus:ring-brand/10"
               />
-              <span className="mt-2 block text-xs leading-5 text-slate-400">
-                用于接收订单通知和售后联系，购买过程在 Seekoffer 内完成。
-              </span>
+              <span className="mt-2 block text-xs leading-5 text-slate-600">用于接收订单通知和售后联系</span>
             </label>
             <fieldset>
               <legend className="text-sm font-semibold text-slate-700">支付方式</legend>
@@ -296,18 +300,15 @@ export default function ProductCheckout({
             href={`/resources/order-success?order=${encodeURIComponent(order?.orderNo || '')}`}
             className="inline-flex w-full items-center justify-center gap-2 text-sm font-semibold text-brand"
           >
-            打开订单交付页 <ChevronRight className="h-4 w-4" />
+            查看订单与下载方式 <ChevronRight className="h-4 w-4" />
           </Link>
           {currentAccess ? (
-            <p className="text-center text-xs leading-5 text-slate-400">购买记录中会保留这笔订单入口。</p>
+            <p className="text-center text-xs leading-5 text-slate-400">
+              你也可以从“购买记录”再次打开这笔订单。
+            </p>
           ) : null}
         </div>
       )}
-
-      <div className="mt-6 flex items-start gap-3 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500">
-        <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-        支付完成后，系统会自动核对订单并解锁资源。
-      </div>
     </section>
   );
 
@@ -327,14 +328,17 @@ export default function ProductCheckout({
           </Dialog.Close>
           <div className={s.checkoutHeading}>
             <Dialog.Title>确认购买</Dialog.Title>
-            <Dialog.Description>填写接收订单的邮箱，支付确认后即可在订单页获取资料。</Dialog.Description>
+            <Dialog.Description>
+              {hasOrder ? '请核对下方订单状态，避免重复付款。' : '支付确认后，在订单页领取百度网盘链接。'}
+            </Dialog.Description>
           </div>
           <div className={s.checkoutProduct}>
             <Image src="/resources/application-kit/main-01-thumb.webp" alt="" width={58} height={58} />
             <div>
               <strong>{product.title}</strong>
-              <span>电子版 · 一次购买 · {formatCny(product.amountCents)}</span>
+              <span>电子版 · Word / PPT</span>
             </div>
+            <b>{formatCny(product.amountCents)}</b>
           </div>
           {checkoutPanel}
         </Dialog.Content>

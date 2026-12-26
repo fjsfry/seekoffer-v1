@@ -5,9 +5,9 @@
     { "href": "/competitions", "label": "竞赛库" },
     { "href": "/colleges", "label": "院校库" },
     { "href": "/resources", "label": "资源库" },
-    { "href": "/offers", "label": "Offer 圈" },
-    { "href": "/pro", "label": "Pro" }
+    { "href": "/offers", "label": "Offer 圈" }
   ],
+  "localOnly": ["/pro"],
   "public": [
     "/deadlines", "/download", "/knowledge", "/gpa", "/consulting", "/pro/service",
     "/guide", "/guide/fill-assistant", "/faq", "/data-quality", "/about", "/terms",

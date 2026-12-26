@@ -105,3 +105,50 @@ it('does not retry or use the historical catalog after an explicit detail denial
   await expect(fetchPublicNoticeById('removed')).resolves.toBeNull();
   expect(request).toHaveBeenCalledOnce();
 });
+
+it('matches a chosen school exactly without changing free-text or old partial links', () => {
+  const rows = [
+    ['中国科学院', '研究所', '报名中'],
+    ['中国科学院大学', '研究所', '报名中'],
+    ['中国科学技术大学', '中国科学院联合培养中心', '报名中'],
+    ['中国科学院', '理学院', '未开始']
+  ].map(([schoolName, departmentName, status], i) => mapNoticeRowToProject({
+    id: 'school-' + i, year: 2026, projectType: '夏令营', projectName: '2026年夏令营申请通知',
+    publishDate: '2026-02-01', deadlineDate: '2099-03-01', schoolName, departmentName, status
+  })!);
+  const search = (change: Partial<NoticeSearchFilters>) => buildPublicNoticeSearchResult(rows, { ...filters, ...change }, {
+    page: 1, pageSize: 16, source: 'bundled', now: new Date('2026-04-01T00:00:00+08:00')
+  });
+  const selection = { schoolName: '中国科学院', schoolMatch: 'exact', projectType: '夏令营' } as const;
+  const result = search(selection);
+  expect(result.items.map(row => row.schoolName)).toEqual(['中国科学院', '中国科学院']);
+  expect(result.sideData.topColleges.find(item => item.schoolName === '中国科学院')).toMatchObject({ total: 2, summer: 2, active: 1 });
+  expect(search({ ...selection, progress: '报名中' }).pagination.total).toBe(1);
+  expect(search({ schoolName: '中国科学院' }).pagination.total).toBe(4);
+  expect(search({ keyword: '中国科学院' }).pagination.total).toBe(4);
+});
+
+it('caches exact and legacy school requests independently', async () => {
+  request.mockResolvedValueOnce(livePage('fuzzy')).mockResolvedValueOnce(livePage('exact'));
+  const query = { ...filters, schoolName: '中国科学院' };
+  await fetchPublicNoticeSearch(query, 1);
+  const exact = await fetchPublicNoticeSearch({ ...query, schoolMatch: 'exact' }, 1);
+  expect(exact.items[0].id).toBe('exact');
+  expect(request.mock.calls[0][0]).not.toContain('schoolMatch');
+  expect(request.mock.calls[1][0]).toContain('schoolMatch=exact');
+});
+
+it('keeps exact school pagination on Workers without schoolMatch', async () => {
+  const data = livePage('one');
+  const rows = ['中国科学院', '中国科学院大学', '中国科学院'].map((schoolName,i) =>
+    ({ ...data.items[0], schoolName, id: String(i) }));
+  request.mockRejectedValueOnce(new CloudflareApiError(400, 'UNKNOWN_OR_DUPLICATE_FILTER'))
+    .mockResolvedValueOnce({ ...data, items: rows, pagination: { page: 1, pageSize: 1000, total: 3, totalPages: 1 } });
+  const query = { ...filters, schoolName: '中国科学院', schoolMatch: 'exact' as const };
+  const first = await fetchPublicNoticeSearch(query, 1, {pageSize: 1});
+  const second = await fetchPublicNoticeSearch(query, 2, {pageSize: 1});
+  expect(first.pagination.total).toBe(2);
+  expect(second.items.map(item => item.id)).toEqual(['2']);
+  expect(request.mock.calls[1][0]).not.toContain('schoolMatch');
+  expect(request).toHaveBeenCalledTimes(2);
+});

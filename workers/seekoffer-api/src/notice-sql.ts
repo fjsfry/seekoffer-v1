@@ -8,7 +8,7 @@ function text(params:URLSearchParams,key:string,max:number,fallback=''){
 function pick(p:URLSearchParams,k:string,values:string[],fallback:string){const s=text(p,k,100,fallback);if(!values.includes(s))throw new ApiError(400,'INVALID_ENUM');return s;}
 function integer(p:URLSearchParams,k:string,fallback:number,max:number){const s=p.get(k);if(s===null||s==='')return fallback;const n=Number(s);if(!Number.isSafeInteger(n)||n<1||n>max)throw new ApiError(400,'INVALID_PAGE');return n;}
 export function noticeSql(params:URLSearchParams,now=Date.now()){
-  const allowed=new Set(['page','pageSize','year','sort','q','school','region','major','category','discipline','range','status','deadline','fresh','date','type','kind']);
+  const allowed=new Set(['page','pageSize','year','sort','q','school','schoolMatch','region','major','category','discipline','range','status','deadline','fresh','date','type','kind']);
   for(const key of params.keys())if(!allowed.has(key)||params.getAll(key).length>1)throw new ApiError(400,'UNKNOWN_OR_DUPLICATE_FILTER');
  // Bulk deadline requests are bounded; the normal directory is paginated.
  const page=integer(params,'page',1,100000),pageSize=integer(params,'pageSize',16,1000);
@@ -19,7 +19,21 @@ export function noticeSql(params:URLSearchParams,now=Date.now()){
     const broad=keyword.length>=4||/[a-z0-9]/i.test(keyword);
     where.push('(instr('+projection('primary')+',?)>0'+(broad?' OR instr('+projection('secondary')+',?)>0':'')+')');values.push(keyword);if(broad)values.push(keyword);
   }
-  for(const [param,key,max]of [['school','schoolText',100],['major','major',80]] as const){const v=text(params,param,max).toLowerCase();if(v&&v!=='全部'){where.push('instr('+projection(key)+',?)>0');values.push(v);}}
+  const school = text(params, 'school', 100).toLowerCase();
+  const schoolMatch = pick(params, 'schoolMatch', ['exact', 'contains'], 'contains');
+  if (school && school !== '全部') {
+    // School cards and selected filters match the school used by the statistics.
+    // Keep existing partial school / department links and the general search intact.
+    where.push(schoolMatch === 'exact'
+      ? 'lower(' + projection('schoolName') + ')=?'
+      : 'instr(' + projection('schoolText') + ',?)>0');
+    values.push(school);
+  }
+  const major = text(params, 'major', 80).toLowerCase();
+  if (major && major !== '全部') {
+    where.push('instr(' + projection('major') + ',?)>0');
+    values.push(major);
+  }
   eq('category',text(params,'category',40));eq('discipline',text(params,'discipline',100));
   eq('range',pick(params,'range',['全部','985','211','双一流','其他'],'全部'));
   eq('type',pick(params,'type',['全部','夏令营','预推免','推免'],'全部'));eq('kind',pick(params,'kind',['全部','申请通知','宣讲会','入营名单'],'全部'));

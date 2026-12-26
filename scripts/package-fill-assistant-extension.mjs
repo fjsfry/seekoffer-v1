@@ -64,13 +64,18 @@ export function verifyCandidateArchive(archivePath, metadata) {
 
 export function prepareCandidateDownload({ repoRoot = defaultRoot, candidatePath } = {}) {
   const metadata = readCandidateMetadata(repoRoot);
-  const destination = path.join(repoRoot, 'public', 'downloads', metadata.filename);
+  const build = metadata.sha256.slice(0, 12).toLowerCase();
+  const destination = path.join(repoRoot, 'public', 'downloads', build, metadata.filename);
   const verified = verifyCandidateArchive(candidatePath || destination, metadata);
   // Never package this repository's retired 16-file extension. Only import the
   // exact reviewed canonical candidate; running without --candidate is read-only.
   if (candidatePath && path.resolve(candidatePath) !== path.resolve(destination)) {
+    if (fs.existsSync(destination)) {
+      verifyCandidateArchive(destination, metadata);
+      return { destination, ...metadata };
+    }
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.writeFileSync(destination, verified.archive);
+    fs.writeFileSync(destination, verified.archive, { flag: 'wx' });
     verifyCandidateArchive(destination, metadata);
   }
   return { destination, ...metadata };

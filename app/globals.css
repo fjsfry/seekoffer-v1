@@ -13,7 +13,9 @@
   --site-muted: #536866;
   --site-line: #dbe5e2;
   --site-tint: #edf4f0;
-  --site-radius: 18px;
+  --site-radius: 20px;
+  --site-accent-soft: #dff0e9;
+  --site-warm: #b96945;
 }
 
 * {
@@ -32,7 +34,7 @@ html {
 }
 
 body {
-  background-color: var(--page-bg);
+  background-color: #f4f9f7;
   background-image: url('/backgrounds/seekoffer-site-bg.png');
   background-position: center top;
   background-repeat: no-repeat;
@@ -146,87 +148,40 @@ select {
   box-shadow: 0 24px 70px rgba(18, 32, 38, 0.052);
 }
 
+.site-shell main {
+  position: relative;
+}
+
+.site-shell main::before {
+  position: absolute;
+  z-index: -1;
+  top: -4rem;
+  right: -10rem;
+  width: 34rem;
+  height: 34rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(151, 211, 198, .16), transparent 68%);
+  content: '';
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .site-shell a,
+  .site-shell button {
+    transition-duration: .18s;
+    transition-property: color, background-color, border-color, box-shadow, transform, scale;
+  }
+}
+
 .soft-stat-pill {
   border: 1px solid rgba(18, 32, 38, 0.07);
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 16px 38px rgba(18, 32, 38, 0.045);
 }
 
-.site-shell :is(.surface-card, .product-card, .soft-stat-pill, .page-hero, footer) {
-  border-color: var(--site-line);
-  border-radius: var(--site-radius);
-  box-shadow: 0 2px 5px rgb(23 73 77 / 3%), 0 8px 24px rgb(23 73 77 / 4%);
-}
-
-.site-shell .page-hero {
-  background:
-    radial-gradient(circle at 86% 15%, rgb(178 213 202 / 18%), transparent 22rem),
-    linear-gradient(135deg, rgb(255 255 255 / 98%), rgb(247 251 249 / 94%));
-}
-
-.site-shell .surface-card,
-.site-shell .product-card,
-.site-shell .soft-stat-pill {
-  background: rgb(255 255 255 / 96%);
-}
-
-.site-shell > header.sticky {
-  border-bottom-color: #dbe5e2;
-  box-shadow: 0 2px 10px rgb(23 73 77 / 4%);
-}
-
-.site-shell header nav a[aria-current='page'] {
-  color: #134b47;
-  background-color: #e9f2ef;
-  box-shadow: inset 0 0 0 1px #c9ded6;
-}
-
-.site-shell :is(a, button, input, select, textarea):focus-visible {
+.site-shell :is(a, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid #257067;
   outline-offset: 2px;
-}
-
-.site-shell :is(h1, h2, h3) {
-  text-wrap: balance;
-}
-
-.site-shell :is(input, select, textarea):focus {
-  border-color: #8ab8aa;
-  box-shadow: 0 0 0 3px rgb(37 112 103 / 12%);
-}
-
-.site-shell footer .text-slate-400 { color: #61726f; }
-
-@media (hover: hover) {
-  .site-shell a.product-card:hover {
-    border-color: #a5c4ba;
-    box-shadow: 0 4px 15px rgb(23 73 77 / 8%);
-  }
-
-  .site-shell :is(a, button:not(:disabled)).bg-brand:hover {
-    background-color: #123e40;
-    box-shadow: 0 3px 10px rgb(23 73 77 / 13%);
-  }
-}
-
-@media (min-width: 1200px) and (max-width: 1439px) {
-  .site-shell > header[data-site-header] > div > div {
-    grid-template-columns: auto minmax(0, 1fr) auto !important;
-  }
-
-  .site-shell > header[data-site-header] nav[aria-label='主导航'] {
-    grid-column: 2 !important;
-    grid-row: 1 !important;
-    display: flex !important;
-    border-top: 0 !important;
-    padding-top: 0 !important;
-  }
-
-  .site-shell > header[data-site-header] > div > div > div:nth-child(3) {
-    display: flex !important;
-    grid-column: 3 !important;
-    grid-row: 1 !important;
-  }
 }
 
 /* Keep the web Pro route usable outside the desktop app shell. */
@@ -511,6 +466,48 @@ html:not(.seekoffer-desktop-surface) .desktop-pro-support > * {
     border-radius: 1.5rem;
   }
 }
+
+/* Keep the shared navigation and saved scroll positions steady during page changes. */
+@media (prefers-reduced-motion: no-preference) {
+  .site-shell main { animation: site-fade 220ms ease-out; }
+  .site-shell :is(a,button):not(:disabled):active {
+    scale: .975;
+    transition-duration: 90ms;
+  }
+  .site-shell :is(a,button) > :is(.lucide-arrow-right, .lucide-chevron-right) {
+    transition: translate 180ms ease-out;
+  }
+  .site-shell :is(a,button):is(:hover,:focus-visible) > :is(.lucide-arrow-right, .lucide-chevron-right) {
+    translate: 3px 0;
+  }
+  #notice-advanced-toggle svg { transition: rotate 240ms ease; }
+  #notice-advanced-toggle[aria-expanded="true"] svg { rotate: 90deg; }
+  #notice-advanced, [data-applied-filters] button, #home-school-stats > :is(ul,table) {
+    animation: site-reveal 240ms cubic-bezier(.2,.75,.25,1);
+  }
+  #directory-results article { animation: site-fade 180ms ease-out; }
+  #directory-results article:nth-of-type(2) { animation-delay: 35ms; animation-fill-mode: backwards; }
+  #directory-results article:nth-of-type(3) { animation-delay: 70ms; animation-fill-mode: backwards; }
+  [data-application-saved] .lucide-check { animation: site-confirm 310ms ease-out; }
+  [data-auth-shade][data-state="open"] { animation: site-fade 160ms ease-out; }
+  [data-auth-shade][data-state="closed"] { animation: site-fade-out 140ms ease-in; }
+  [data-auth-panel] { --slide-distance: 12px; }
+  [data-auth-panel][data-state="open"] { animation: site-dialog-in 250ms cubic-bezier(.18,.82,.23,1); }
+  [data-auth-panel][data-state="closed"] { animation: site-dialog-out 145ms ease-in; }
+}
+@media (max-width: 639px) {
+  [data-auth-panel] { --slide-distance: 52px; }
+}
+@keyframes site-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes site-fade-out { to { opacity: 0; } }
+@keyframes site-reveal { from { opacity: .1; translate: 0 -7px; } }
+@keyframes site-confirm {
+  from { opacity: 0; scale: .55; }
+  60% { scale: 1.22; }
+  to { scale: 1; }
+}
+@keyframes site-dialog-in { from { opacity: 0; translate: 0 var(--slide-distance); } }
+@keyframes site-dialog-out { to { opacity: 0; translate: 0 var(--slide-distance); } }
 
 @media (prefers-reduced-motion: reduce) {
   *,

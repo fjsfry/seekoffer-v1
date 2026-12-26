@@ -1,5 +1,7 @@
 'use client';
 
+import { DirectorySearch } from '@/components/directory-search';
+
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAccessibleModal } from '@/hooks/use-accessible-modal';
@@ -16,7 +18,6 @@ import {
   MessageCircle,
   PencilLine,
   RefreshCw,
-  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -85,6 +86,7 @@ export default function OffersPage() {
   const [discussionFilter, setDiscussionFilter] = useState<'全部' | OfferDiscussionCategory>('全部');
   const [selectedPost, setSelectedPost] = useState<PublicOffer | null>(null);
   const [comments, setComments] = useState<OfferComment[]>([]);
+  const feedFiltered = Boolean(keyword.trim()) || (activeTab === 'offers' ? resultFilter : discussionFilter) !== '全部';
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [followedIds, setFollowedIds] = useState<string[]>([]);
   const [actionMessage, setActionMessage] = useState('');
@@ -348,20 +350,13 @@ export default function OffersPage() {
               </div>
             </div>
 
-            <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-              <Search className="h-4 w-4 text-slate-400" />
-              <input
-                value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
-                placeholder="搜索学校、专业或讨论关键词"
-                className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
-              />
-              {keyword ? (
-                <button type="button" onClick={() => setKeyword('')} className="text-slate-400 hover:text-brand" aria-label="清空搜索">
-                  <X className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
+            <DirectorySearch
+              label="搜索 Offer 圈"
+              placeholder="搜索学校、专业或讨论关键词"
+              value={keyword}
+              onChange={setKeyword}
+              className="mt-4 h-12 rounded-xl border border-slate-200 bg-white"
+            />
 
             <div className="mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="内容筛选">
               {activeTab === 'offers'
@@ -386,6 +381,17 @@ export default function OffersPage() {
               title="暂时无法加载 Offer 圈"
               description={loadError}
               action={<button onClick={() => void loadPosts()} className="font-semibold text-brand">重新加载</button>}
+            />
+          ) : filteredPosts.length === 0 && feedFiltered ? (
+            <StatePanel
+              icon={MessageCircle}
+              title="没有符合当前条件的内容"
+              description="可以试试其他关键词，或查看这个分区的全部内容。"
+              action={<button type="button" className="min-h-11 font-semibold text-brand" onClick={() => {
+                setKeyword('');
+                if (activeTab === 'offers') setResultFilter('全部');
+                else setDiscussionFilter('全部');
+              }}>清除筛选条件</button>}
             />
           ) : filteredPosts.length === 0 ? (
             <StatePanel

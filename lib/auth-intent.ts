@@ -12,6 +12,7 @@ export type AuthIntent =
   | {
       type: 'add-project';
       projectId: string;
+      contextTitle?: string;
       returnTo?: string;
       reason?: string;
       requiredAuth?: AuthRequirement;

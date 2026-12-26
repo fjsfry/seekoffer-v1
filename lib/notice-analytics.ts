@@ -173,9 +173,9 @@ export function matchesNoticeKind(project: PublicNoticeProject, filter: NoticeKi
   return getNoticeKindBucket(project) === filter;
 }
 
-export function isActiveNotice(project: PublicNoticeProject) {
-  const deadlineLevel = getDeadlineLevelFromDate(project.deadlineDate);
-  return deadlineLevel !== 'expired' && project.status !== '已截止' && project.status !== '已结束';
+export function isActiveNotice(project: PublicNoticeProject, now = Date.now()) {
+  return getDeadlineLevelFromDate(project.deadlineDate, now) !== 'expired' &&
+    (project.status === '报名中' || project.status === '即将截止');
 }
 
 export function isNearDeadlineNotice(project: PublicNoticeProject) {
@@ -251,7 +251,7 @@ export function buildCollegeNoticeStats(projects: PublicNoticeProject[], schoolN
   return stats;
 }
 
-export function getTopCollegeNoticeStats(projects: PublicNoticeProject[], limit = 6) {
+export function getTopCollegeNoticeStats(projects: PublicNoticeProject[], limit = 6, now = Date.now()) {
   const statsBySchool = new Map<string, CollegeNoticeStats>();
 
   projects.forEach((project) => {
@@ -269,7 +269,7 @@ export function getTopCollegeNoticeStats(projects: PublicNoticeProject[], limit 
 
     const bucket = getNoticeTypeBucket(project);
     stats.total += 1;
-    if (isActiveNotice(project)) stats.active += 1;
+    if (isActiveNotice(project, now)) stats.active += 1;
     if (bucket === '夏令营') stats.summer += 1;
     if (bucket === '预推免') stats.pre += 1;
     if (bucket === '推免') stats.push += 1;

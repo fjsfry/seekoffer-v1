@@ -18,7 +18,7 @@ function OrdersContent() {
       action={resource.state === 'ready' ? <button className={s.secondary} onClick={() => void resource.refresh()}>刷新</button> : undefined} />
     <AccountNav current="orders" />
     <ResourceState resource={resource} noun="订单" returnTo={returnTo}>
-      {!resource.data?.orders.length ? <div className={s.empty}><h2>暂无订单</h2><p>你的网站 Pro 订单会显示在这里。</p><Link className={s.secondary} href="/pro/">查看 Pro 方案</Link></div>
+      {!resource.data?.orders.length ? <div className={s.empty}><h2>暂无订单</h2><p>你的网站 Pro 订单会显示在这里。</p></div>
         : <table className={s.historyTable}><caption className="sr-only">网站 Pro 订单记录</caption>
           <thead><tr><th scope="col">方案 / 订单号</th><th scope="col">创建时间</th><th scope="col">金额</th><th scope="col">状态</th><th scope="col"><span className="sr-only">操作</span></th></tr></thead>
           <tbody>{resource.data.orders.map(order => <tr key={order.id}>

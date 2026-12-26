@@ -1,0 +1,837 @@
+.page {
+  --pine: #124d49;
+  --line: #e1ebe8;
+  --fold-gap: clamp(16px, 2.5svh, 32px);
+  color: #132f33;
+  margin: 0 0 32px;
+}
+.links,
+.head,
+.actions,
+.identity,
+.page a,
+.columns h3,
+.help summary,
+.address,
+.address button,
+.switcher {
+  display: flex;
+  align-items: center;
+}
+.page a {
+  width: fit-content;
+  gap: 5px;
+}
+.links {
+  justify-content: space-between;
+  font-size: 14px;
+  color: #435f63;
+}
+.links a {
+  min-height: 34px;
+}
+.links a:last-child {
+  color: var(--pine);
+  font-weight: 550;
+}
+.page a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.page :is(button, a, input, summary):focus-visible {
+  outline: 3px solid #44a69a;
+  outline-offset: 3px;
+}
+.steps,
+.help,
+.security {
+  background: white;
+  border: 1px solid #dae7e3;
+  border-radius: 22px;
+  box-shadow: 0 10px 36px #113f3708;
+}
+
+/* Keep the installation panel in the first view, letting text expand when needed. */
+.firstScreen {
+  --top-space: 1rem;
+  display: grid;
+  grid-template: auto minmax(min-content, 1fr) auto / minmax(0, 1fr);
+  min-height: calc(100svh - var(--site-header-height, 62px) - var(--top-space) - var(--fold-gap));
+}
+.hero {
+  --figure: min(34%, calc(50% - 205px), 53svh);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  padding: 20px 0 clamp(74px, 12svh, 148px);
+  text-align: center;
+  background:
+    radial-gradient(ellipse 18% 32% at 17% 67%, #a0d3c638, transparent),
+    radial-gradient(ellipse 18% 32% at 83% 67%, #a0d3c638, transparent),
+    radial-gradient(ellipse 43% 80% at center, #f1f7f4ed, transparent);
+}
+.hero::before,
+.hero::after {
+  content: '';
+  position: absolute;
+  width: var(--figure);
+  aspect-ratio: 4 / 3;
+  bottom: 5%;
+  background: url('/illustrations/seekoffer-study-pair.webp') left center / 200% 100% no-repeat;
+  z-index: -1;
+  pointer-events: none;
+}
+.hero::before {
+  left: -1%;
+  --offset: -14px;
+}
+.hero::after {
+  right: -1%;
+  background-position: right center;
+  --offset: 14px;
+}
+.flight {
+  position: absolute;
+  bottom: 6%;
+  width: min(22%, 30svh, 285px);
+  color: #58978db5;
+  pointer-events: none;
+}
+.intro {
+  min-width: 0;
+}
+.identity {
+  justify-content: center;
+  gap: 0.24em;
+  font-size: clamp(56px, min(5.65vw, 9.8svh), 92px);
+}
+.identity img {
+  width: 1.04em;
+  height: auto;
+  border-radius: 22%;
+  box-shadow: 0 4px 12px #17494d12;
+}
+.identity h1 {
+  color: #122629;
+  font-size: inherit;
+  line-height: 1.25;
+  letter-spacing: 0.035em;
+  font-weight: 700;
+}
+.identity h1 span {
+  position: relative;
+  isolation: isolate;
+  color: #164e4d;
+}
+.identity h1 span::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto -0.025em 0.025em -0.02em;
+  height: 0.15em;
+  background: #a4dfcc;
+  border-radius: 65% 25% 60% 30%;
+  transform: rotate(-2deg);
+}
+.desc {
+  color: #38545b;
+  font-size: clamp(18px, 1.55vw, 24px);
+  letter-spacing: 0.045em;
+  line-height: 1.55;
+  margin-top: clamp(10px, 1.65vh, 18px);
+}
+.actions {
+  justify-content: center;
+  gap: clamp(14px, 1.4vw, 22px);
+  margin-top: clamp(25px, 4svh, 44px);
+}
+.actions a,
+.switcher button {
+  justify-content: center;
+  font-weight: 600;
+  transition:
+    background-color 0.18s,
+    box-shadow 0.18s,
+    border-color 0.18s;
+}
+.actions a {
+  gap: 9px;
+  min-height: clamp(54px, 4.35vw, 66px);
+  min-width: clamp(152px, 12vw, 195px);
+  padding: 10px clamp(18px, 1.6vw, 28px);
+  color: #17494d;
+  font-size: clamp(17px, 1.35vw, 20px);
+  border-radius: 14px;
+  background: #ffffffb8;
+  border: 1px solid #17494d44;
+  white-space: nowrap;
+}
+.actions a:hover {
+  background: #ffffffed;
+  border-color: #17494d80;
+  text-decoration: none;
+}
+.actions .download {
+  color: white;
+  background: #17494d;
+  border-color: #17494d;
+  box-shadow: 0 6px 16px #17494d1a;
+}
+.actions .download:hover {
+  background: #103d40;
+  box-shadow: 0 10px 24px #17494d2b;
+}
+.version {
+  margin-top: clamp(16px, 2.3svh, 26px);
+  color: #476069;
+  font-size: clamp(14px, 1vw, 16px);
+  line-height: 1.65;
+}
+.version span {
+  margin-left: 14px;
+  padding-left: 14px;
+  border-left: 1px solid #a7bdb9;
+  white-space: nowrap;
+}
+.columns p,
+.help p {
+  line-height: 1.8;
+  color: #506768;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero::before,
+  .hero::after {
+    animation: arrive 0.52s cubic-bezier(0.2, 0.7, 0.2, 1) 0.08s backwards;
+  }
+  .identity h1 span::after {
+    transform-origin: left;
+    animation: underline 0.46s ease-out 0.23s backwards;
+  }
+  .actions,
+  .version,
+  .firstScreen .steps {
+    animation: arrive 0.34s ease-out 0.1s backwards;
+  }
+  .flight {
+    animation: arrive 0.56s ease-out 0.28s backwards;
+    --offset: -10px;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: var(--offset, 0) 7px;
+  }
+}
+@keyframes underline {
+  from {
+    scale: 0 1;
+  }
+}
+.steps,
+.help,
+.security {
+  margin-top: 20px;
+  padding: clamp(26px, 2.8vw, 40px) clamp(32px, 3.6vw, 56px);
+}
+.firstScreen .steps {
+  margin-top: clamp(12px, 1.85svh, 22px);
+}
+.head {
+  gap: 24px;
+}
+.head h2,
+.help h2 {
+  font-size: clamp(23px, 1.9vw, 29px);
+  font-weight: 700;
+}
+.head a,
+.help a,
+.columns a {
+  font-size: 15px;
+  color: #116458;
+  font-weight: 550;
+}
+.head a {
+  margin-left: auto;
+}
+.switcher {
+  background: #eff4f2;
+  border-radius: 10px;
+  padding: 4px;
+}
+.switcher button {
+  padding: 7px 19px;
+  border-radius: 7px;
+  color: #526968;
+  font-size: 15px;
+  cursor: pointer;
+}
+.switcher button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--pine);
+  box-shadow: 0 1px 5px #133e3624;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1.13fr 1fr;
+  gap: clamp(26px, 3.7vw, 62px);
+  margin-top: 28px;
+}
+.columns h3 {
+  gap: 12px;
+  font-weight: 650;
+  font-size: 19px;
+}
+.columns p,
+.help p {
+  font-size: 15px;
+  margin-top: 12px;
+}
+.columns b {
+  display: grid;
+  place-items: center;
+  background: #e2f1eb;
+  color: var(--pine);
+  font-size: 16px;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+}
+.steps li {
+  position: relative;
+}
+.steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 195px;
+  top: 16px;
+  right: 0;
+  border-top: 1px dashed #b7cfca;
+}
+.columns code {
+  font:
+    0.95em ui-monospace,
+    Consolas,
+    monospace;
+  color: #154f4a;
+  user-select: all;
+}
+.address {
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #f3f8f6;
+  padding: 9px 12px;
+  border-radius: 9px;
+  margin-top: 10px;
+  font-size: 15px;
+}
+.address button {
+  color: #126559;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.columns a {
+  margin-top: 10px;
+}
+.page .security {
+  margin-top: max(20px, var(--fold-gap));
+  background: linear-gradient(102deg, #103f40, #18584e);
+  color: #fff;
+  border: none;
+}
+.security .columns {
+  grid-template-columns: repeat(3, 1fr);
+}
+.security .columns p {
+  color: #e1efeb;
+}
+.security svg,
+.security .head a {
+  color: #f1d8a7;
+}
+.help {
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  gap: 20px;
+}
+.help h2 {
+  margin-bottom: 16px;
+}
+.help details + details {
+  border-top: 1px solid var(--line);
+}
+.help summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 18px 0;
+  font-weight: 600;
+  font-size: 17px;
+  justify-content: space-between;
+  gap: 12px;
+}
+.help summary::-webkit-details-marker {
+  display: none;
+}
+.help summary svg {
+  flex: none;
+  transition: transform 0.18s;
+}
+.help details[open] svg {
+  transform: rotate(180deg);
+}
+.help details[open] summary,
+.help summary:hover {
+  color: #147265;
+}
+.help p {
+  margin: 0 0 20px;
+}
+@media (min-width: 1024px) {
+  .firstScreen {
+    --top-space: 1.5rem;
+  }
+}
+@media (min-width: 961px) and (min-height: 1100px) {
+  .hero {
+    --figure: min(36%, calc(50% - 210px));
+    padding-bottom: clamp(140px, 16svh, 234px);
+  }
+  .hero::before,
+  .hero::after {
+    bottom: clamp(8%, calc(50% - 265px), 30%);
+  }
+  .flight {
+    bottom: clamp(9%, calc(50% - 240px), 33%);
+  }
+}
+@media (max-width: 1139px) {
+  .hero {
+    --figure: min(32%, calc(50% - 178px), 48svh);
+  }
+  .actions a {
+    font-size: 16px;
+    min-width: 142px;
+    min-height: 50px;
+    padding-inline: 16px;
+  }
+  .version {
+    font-size: 13px;
+  }
+}
+@media (max-width: 1100px) {
+  .columns p {
+    font-size: 14px;
+  }
+  .columns {
+    gap: 22px;
+  }
+  .address {
+    padding: 9px;
+    font-size: 14px;
+  }
+  .columns h3 {
+    font-size: 17px;
+    gap: 8px;
+  }
+}
+@media (min-width: 961px) and (max-height: 885px) {
+  .hero {
+    padding-block: 12px clamp(58px, 10svh, 80px);
+  }
+  .identity {
+    font-size: clamp(54px, 9svh, 70px);
+  }
+  .actions {
+    margin-top: 22px;
+  }
+  .actions a {
+    min-height: 52px;
+    font-size: 17px;
+    padding-inline: 20px;
+    min-width: 145px;
+  }
+  .version {
+    font-size: 14px;
+    margin-top: 14px;
+  }
+  .firstScreen .steps {
+    padding: 21px clamp(26px, 3vw, 42px);
+  }
+  .steps .columns {
+    margin-top: 16px;
+  }
+  .steps .columns p {
+    margin-top: 8px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .steps .columns h3 {
+    font-size: 17px;
+  }
+  .steps .head h2 {
+    font-size: 23px;
+  }
+  .steps .columns a,
+  .steps .address {
+    margin-top: 6px;
+  }
+  .flight {
+    bottom: 4%;
+    width: min(20%, 26svh);
+  }
+}
+@media (min-width: 961px) and (max-height: 708px) {
+  .hero {
+    padding-block: 8px 18px;
+    --figure: min(30%, calc(50% - 185px), 44svh);
+  }
+  .identity {
+    font-size: 50px;
+  }
+  .flight {
+    display: none;
+  }
+  .desc {
+    margin-top: 6px;
+  }
+  .actions {
+    margin-top: 16px;
+  }
+  .firstScreen .steps {
+    padding-block: 16px;
+  }
+}
+@media (max-width: 960px) {
+  .hero {
+    --figure: min(30%, calc(50% - 163px));
+    padding-block: 20px 68px;
+  }
+  .hero::before,
+  .hero::after {
+    bottom: 8%;
+  }
+  .flight {
+    bottom: 4%;
+  }
+  .actions a {
+    min-width: 128px;
+    padding-inline: 14px;
+    font-size: 15px;
+  }
+
+  .steps .columns,
+  .security .columns {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+  .steps li:not(:last-child)::after {
+    display: none;
+  }
+  .steps li {
+    padding-left: 44px;
+  }
+  .steps li:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .steps li:last-child p {
+    grid-column: 1 / -1;
+  }
+  .steps li:last-child a {
+    grid-area: 1 / 2;
+    margin-top: 0;
+    font-size: 14px;
+  }
+  .steps b {
+    position: absolute;
+    left: 0;
+    top: -3px;
+  }
+  .columns p {
+    margin-top: 5px;
+  }
+  .address {
+    max-width: 360px;
+  }
+}
+@media (max-width: 800px) {
+  .help {
+    grid-template-columns: 1fr;
+  }
+  .links {
+    font-size: 13px;
+  }
+  .identity {
+    font-size: clamp(42px, 10vw, 54px);
+  }
+  .desc {
+    font-size: clamp(16px, 4vw, 18px);
+    margin-top: 10px;
+  }
+  .actions {
+    margin-top: 22px;
+    gap: 12px;
+  }
+  .version {
+    font-size: 12px;
+    margin-top: 14px;
+  }
+  .version span {
+    margin-left: 8px;
+    padding-left: 8px;
+  }
+  .steps,
+  .help,
+  .security {
+    padding: 22px;
+    margin-top: 16px;
+  }
+  .head {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .head a,
+  .help a,
+  .columns a {
+    font-size: 14px;
+  }
+  .columns {
+    margin-top: 22px;
+  }
+  .help {
+    gap: 10px;
+  }
+  .help summary {
+    font-size: 16px;
+  }
+  .help h2 {
+    margin-bottom: 8px;
+  }
+}
+@media (max-width: 720px) {
+  .hero {
+    --figure: min(50%, 24svh, 230px);
+    padding-block: 16px min(35vw, 18svh, 175px);
+  }
+  .hero::before,
+  .hero::after {
+    bottom: 0;
+  }
+  .flight {
+    display: none;
+  }
+  .intro {
+    width: 100%;
+  }
+  .actions {
+    max-width: 360px;
+    margin-inline: auto;
+  }
+  .actions a {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 5px;
+    min-height: 48px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .actions a:first-child {
+    flex: 1.2;
+  }
+  .actions a svg {
+    width: 18px;
+  }
+}
+@media (max-width: 720px) {
+  .steps .head {
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .steps .head h2 {
+    font-size: 20px;
+  }
+  .switcher {
+    padding: 3px;
+  }
+  .switcher button {
+    font-size: 14px;
+    padding: 7px 12px;
+  }
+  .steps .head a {
+    font-size: 13px;
+    gap: 0;
+  }
+  .firstScreen .steps {
+    padding: 18px 16px;
+  }
+  .steps .columns {
+    gap: 16px;
+    margin-top: 18px;
+  }
+  .steps li {
+    padding-left: 35px;
+  }
+  .steps b {
+    width: 26px;
+    height: 26px;
+    top: 0;
+    font-size: 14px;
+  }
+  .steps .columns h3 {
+    font-size: 16px;
+  }
+  .steps .columns p {
+    line-height: 1.55;
+  }
+  .address {
+    font-size: 13px;
+    margin-top: 6px;
+  }
+}
+@media (max-width: 720px) and (max-height: 815px) {
+  .hero {
+    --figure: min(46%, 19svh);
+    padding-block: 12px min(34vw, 14.5svh);
+  }
+  .actions {
+    margin-top: 18px;
+  }
+  .version {
+    margin-top: 12px;
+  }
+  .steps .columns {
+    gap: 13px;
+    margin-top: 14px;
+  }
+}
+@media (max-width: 410px) {
+  .steps .head {
+    gap: 6px;
+  }
+  .switcher button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 359px) {
+  .firstScreen .steps {
+    padding-inline: 12px;
+  }
+  .steps .head {
+    gap: 5px;
+  }
+  .switcher button {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .steps .head a {
+    font-size: 12px;
+  }
+  .steps .columns p {
+    font-size: 13px;
+  }
+  .desc {
+    font-size: 15px;
+  }
+  .version span {
+    padding-left: 6px;
+    margin-left: 6px;
+  }
+  .actions {
+    gap: 8px;
+  }
+  .actions a {
+    font-size: 14px;
+  }
+  .security,
+  .help {
+    padding: 18px 14px;
+  }
+}
+/* On short phones the numbered instructions stand on their own. */
+@media (max-width: 720px) and (max-height: 785px), (max-width: 359px) {
+  .page {
+    --fold-gap: 12px;
+  }
+  .links {
+    margin-top: -8px;
+  }
+  .hero {
+    padding-block: 8px min(32vw, 14svh);
+  }
+  .identity {
+    font-size: 38px;
+  }
+  .desc,
+  .version {
+    margin-top: 8px;
+  }
+  .actions {
+    margin-top: 14px;
+  }
+  .firstScreen .steps {
+    padding-block: 13px;
+  }
+  .steps .head h2 {
+    font-size: 18px;
+  }
+  .steps .columns {
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .steps .columns li {
+    padding-left: 30px;
+    display: block;
+  }
+  .steps h3 span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .steps .columns p {
+    margin: 0;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+  .steps b {
+    top: -1px;
+    width: 23px;
+    height: 23px;
+    font-size: 13px;
+  }
+  .steps li:last-child a {
+    margin-top: 3px;
+    font-size: 13px;
+  }
+  .address {
+    padding: 6px 10px;
+  }
+}
+/* Reserve very short viewports for the download and all three instructions. */
+@media (max-width: 720px) and (max-height: 640px) {
+  .hero {
+    padding-bottom: 4px;
+  }
+  .hero::before,
+  .hero::after {
+    display: none;
+  }
+  .firstScreen .steps {
+    padding-block: 11px;
+  }
+  .steps .columns {
+    margin-top: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    transition: none !important;
+  }
+}

@@ -175,7 +175,7 @@ export function buildPublicNoticeSearchResult(
         .filter((item) => item && item !== '待识别院校')
     )
   ).sort((left, right) => left.localeCompare(right, 'zh-CN'));
-  const collegeStats = getTopCollegeNoticeStats(catalog, Number.MAX_SAFE_INTEGER);
+  const collegeStats = getTopCollegeNoticeStats(catalog, Number.MAX_SAFE_INTEGER, now.getTime());
 
   return {
     items: filtered.slice(start, start + pageSize).map(summarize),

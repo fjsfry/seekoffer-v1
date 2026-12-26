@@ -3,6 +3,7 @@ import { readNoticeBatches } from './workspace-api';
 import { SITE_ROUTES } from './site-contract';
 import { CloudflareApiError, cloudflareRequest } from './cloudflare-api';
 import { buildPublicNoticeSearchResult, type PublicNoticeSearchResponse } from './public-notice-search';
+import { getDisplaySchoolName } from './notice-display';
 import { filterMainNoticeProjects } from './notice-quality';
 import { toNoticeListItem, type NoticeListItem } from './notice-record';
 import type { NoticeSearchFilters } from './notice-query';
@@ -87,6 +88,7 @@ function buildNoticeSearchParams(filters: NoticeSearchFilters, page: number, pag
     ['sort', filters.sortBy],
     ['q', filters.keyword],
     ['school', filters.schoolName],
+    ['schoolMatch', filters.schoolName && filters.schoolName !== '全部' ? filters.schoolMatch ?? '' : ''],
     ['region', filters.region],
     ['major', filters.majorKeyword],
     ['category', filters.category],
@@ -120,7 +122,52 @@ async function buildBundledSearchResult(filters: NoticeSearchFilters, page: numb
   });
 }
 
+// Older production Workers only support substring searches. Preserve exact school
+// counts and ordering while deploying the UI independently of the Worker.
+const schoolCache = createKeyedRequestCache<RemoteNoticeSearchResponse>(300_000, 4);
+let legacyUntil = 0;
+
+async function readNoticePage(key: string, filters: NoticeSearchFilters, page: number, pageSize: number) {
+  const exact = filters.schoolMatch === 'exact' && filters.schoolName && filters.schoolName !== '全部';
+  if (!exact || Date.now() >= legacyUntil) {
+    try {
+      return await cloudflareRequest<RemoteNoticeSearchResponse>(SITE_ROUTES.notices + '?' + key);
+    } catch (error) {
+      if (!exact || !(error instanceof CloudflareApiError) || error.status !== 400 ||
+          error.code !== 'UNKNOWN_OR_DUPLICATE_FILTER') throw error;
+      legacyUntil = Date.now() + 300_000;
+    }
+  }
+  const params = buildNoticeSearchParams(filters, 1, 1000);
+  params.delete('schoolMatch');
+  const cacheKey = params.toString();
+  const cached = schoolCache.get(cacheKey);
+  const result = cached && schoolCache.isFresh(cacheKey) ? cached.value : await schoolCache.request(cacheKey, async () => {
+    const school = getDisplaySchoolName(filters.schoolName).toLowerCase();
+    const items: NoticeListItem[] = [];
+    const read = async (n: number) => {
+      params.set('page', String(n));
+      const data = await cloudflareRequest<RemoteNoticeSearchResponse>(SITE_ROUTES.notices + '?' + params);
+      if (!validPage(data) || data.pagination.page !== n || data.pagination.totalPages > 12) {
+        throw new CloudflareApiError(502, 'INVALID_RESPONSE');
+      }
+      items.push(...data.items.filter(row => getDisplaySchoolName(row.schoolName).toLowerCase() === school));
+      return data;
+    };
+    const first = await read(1);
+    for (let n = 2; n <= first.pagination.totalPages; n++) await read(n);
+    return { ...first, items };
+  });
+  const total = result.items.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const current = Math.min(page, totalPages);
+  return { ...result, items: result.items.slice((current - 1) * pageSize, current * pageSize),
+    pagination: { page: current, pageSize, total, totalPages } };
+}
+
 export function clearPublicNoticeSearchCache() {
+  schoolCache.invalidate();
+  legacyUntil = 0;
   searchCache.invalidate();
 }
 
@@ -144,7 +191,7 @@ export async function fetchPublicNoticeSearch(
   return subscribe(
     searchCache.request(key, async () => {
       try {
-        const result = await cloudflareRequest<RemoteNoticeSearchResponse>(SITE_ROUTES.notices + '?' + key);
+        const result = await readNoticePage(key, filters, page, pageSize);
         if (!validPage(result)) {
           throw new CloudflareApiError(502, 'INVALID_RESPONSE');
         }

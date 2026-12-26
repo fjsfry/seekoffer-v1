@@ -12,6 +12,7 @@ import {
 } from './notice-display';
 import {
   getNoticeRegion,
+  isActiveNotice,
   matchesNoticeKind,
   matchesNoticeType
 } from './notice-analytics';
@@ -38,6 +39,8 @@ export type NoticeFreshFilter = (typeof noticeFreshOptions)[number];
 export type NoticeSearchFilters = {
   keyword: string;
   schoolName: string;
+  /** An explicit selection must not include similarly named schools or matching departments. */
+  schoolMatch?: 'exact';
   region: string;
   majorKeyword: string;
   category: string;
@@ -74,14 +77,9 @@ export function getBeijingDateString(date = new Date()) {
 }
 
 export function matchesNoticeProgress(filter: NoticeProgressFilter, project: PublicNoticeProject, now = Date.now()) {
-  const deadlineLevel = getDeadlineLevelFromDate(project.deadlineDate, now);
   if (filter === '全部') return true;
-  if (filter === '报名中') {
-    return (
-      deadlineLevel !== 'expired' &&
-      (project.status === '报名中' || project.status === '即将截止')
-    );
-  }
+  if (filter === '报名中') return isActiveNotice(project, now);
+  const deadlineLevel = getDeadlineLevelFromDate(project.deadlineDate, now);
   if (filter === '未开始') return project.status === '未开始';
   return (
     deadlineLevel === 'expired' ||
@@ -209,7 +207,9 @@ export function filterAndSortNotices(
     const matchesSchool =
       filters.schoolName === '全部' ||
       !schoolKeyword ||
-      [displaySchool, displayDepartment].join(' ').toLowerCase().includes(schoolKeyword);
+      (filters.schoolMatch === 'exact'
+        ? displaySchool.toLowerCase() === schoolKeyword
+        : [displaySchool, displayDepartment].join(' ').toLowerCase().includes(schoolKeyword));
     const matchesCategory =
       filters.category === '全部' ||
       inferDisciplineCategory(item.discipline) === filters.category;

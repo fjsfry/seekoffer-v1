@@ -16,12 +16,14 @@ export function ApplicationActionButton({
   projectId,
   variant = 'primary',
   label = '加入工作台',
-  addedLabel
+  addedLabel,
+  contextTitle
 }: {
   projectId: string;
   variant?: 'primary' | 'secondary';
   label?: string;
   addedLabel?: string;
+  contextTitle?: string;
 }) {
   const pathname = usePathname();
   const { loggedIn, isMember, ready, session } = useUserSessionState();
@@ -83,7 +85,7 @@ export function ApplicationActionButton({
           requiredAuth: 'session' as const
         };
         writeAuthIntent(intent);
-        openAuthModal(intent);
+        openAuthModal({ ...intent, contextTitle });
         return;
       }
 
@@ -104,7 +106,7 @@ export function ApplicationActionButton({
 
   return (
     <div className="space-y-2">
-      <button onClick={handleAdd} className={className} disabled={!ready || pending || added}>
+      <button type="button" data-application-saved={added || undefined} aria-busy={pending} onClick={handleAdd} className={className} disabled={!ready || pending || added}>
         <span className="inline-flex items-center gap-2">
           {pending ? (
             <LoaderCircle className="h-4 w-4 animate-spin" />
@@ -122,7 +124,7 @@ export function ApplicationActionButton({
                 : label}
         </span>
       </button>
-      {message ? <div className="text-xs leading-5 text-rose-600">{message}</div> : null}
+      {message ? <div role="alert" className="text-xs leading-5 text-rose-600">{message}</div> : null}
     </div>
   );
 }

@@ -30,11 +30,22 @@ const worker = {
       if(path==='/v1/notices'&&request.method==='GET'){
         const page=integer(url.searchParams,'page',1,100_000),pageSize=integer(url.searchParams,'pageSize',16,40);
         const terms=['legacy_project_ref=?','is_private=0',"admin_status='published'",'deleted_at IS NULL','year=?'];const values:unknown[]=[project,2026];
-        for(const [key,column]of [['school','school_name'],['region','region'],['type','project_type'],['discipline','discipline'],['range','school_range'],['kind','notice_kind'],['date','publish_date']]){const value=text(url.searchParams,key);if(value&&value!=='全部'){terms.push(column+'=?');values.push(value);}}
+        const school=text(url.searchParams,'school');
+        const schoolMatch=text(url.searchParams,'schoolMatch') || 'contains';
+        if(!['exact','contains'].includes(schoolMatch))throw new ApiError(400,'INVALID_FILTER');
+        if(school && school!=='全部'){
+          terms.push(schoolMatch==='exact'?'school_name=?':'instr(lower(school_name),lower(?))>0');
+          values.push(school);
+        }
+        for(const [key,column]of [['region','region'],['type','project_type'],['discipline','discipline'],['range','school_range'],['kind','notice_kind'],['date','publish_date']] as const){
+          const value=text(url.searchParams,key);
+          if(value&&value!=='全部'){terms.push(column+'=?');values.push(value);}
+        }
         const keyword=text(url.searchParams,'q');if(keyword){terms.push('instr(lower(search_text),lower(?))>0');values.push(keyword);}
         const sort=text(url.searchParams,'sort')||'publish';const sorts:Record<string,string>={publish:'publish_date DESC,id',deadline:'deadline_utc_ms IS NULL,deadline_utc_ms,id',school:'school_name,id'};if(!sorts[sort])throw new ApiError(400,'INVALID_SORT');
-        // Prototype covers explicit filters; unsupported legacy filters fail visibly.
-        const known=new Set(['page','pageSize','school','region','type','discipline','range','kind','date','q','sort']);if([...url.searchParams.keys()].some(k=>!known.has(k)))throw new ApiError(400,'FILTER_NOT_YET_MIGRATED');
+        // Prototype covers explicit filters, unsupported legacy filters fail visibly.
+        const known=new Set(['page','pageSize','school','schoolMatch','region','type','discipline','range','kind','date','q','sort']);
+        if([...url.searchParams.keys()].some(k=>!known.has(k)))throw new ApiError(400,'FILTER_NOT_YET_MIGRATED');
         const where=terms.join(' AND ');const count=await env.CORE.prepare('SELECT count(*) AS n FROM notices WHERE '+where).bind(...values).first<{n:number}>();
         const result=await env.CORE.prepare('SELECT summary_json FROM notices WHERE '+where+' ORDER BY '+sorts[sort]+' LIMIT ? OFFSET ?').bind(...values,pageSize,(page-1)*pageSize).all<{summary_json:string}>();
         return reply({items:result.results.map(r=>projectPublic(r.summary_json)),pagination:{page,pageSize,total:count?.n||0,totalPages:Math.max(1,Math.ceil((count?.n||0)/pageSize))}});

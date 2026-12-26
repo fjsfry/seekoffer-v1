@@ -1,5 +1,7 @@
 'use client';
 
+import { DirectorySearch, focusDirectoryResults } from '@/components/directory-search';
+
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -15,14 +17,16 @@ import {
   Lightbulb,
   MapPin,
   RefreshCw,
-  Search,
   ShieldCheck,
   SlidersHorizontal,
+  X,
   Sparkles
 } from 'lucide-react';
 import { ApplicationActionButton } from '@/components/application-action-button';
 import { ExternalSiteMark } from '@/components/external-site-mark';
 import { SiteShell } from '@/components/site-shell';
+import { useNoticeTime } from '@/hooks/use-notice-time';
+import { noticeLabels, noticeTiming } from '@/lib/notice-presentation';
 import { DeadlineBadge } from '@/components/status-badge';
 import {
   getDaysUntilDeadline,
@@ -179,6 +183,7 @@ function buildNoticeFilterKey(values: NoticeListFilterValues) {
   return [
     values.keyword.trim().toLowerCase(),
     values.schoolName.trim().toLowerCase(),
+    values.schoolMatch || '',
     values.region,
     values.majorKeyword.trim().toLowerCase(),
     values.category,
@@ -203,6 +208,7 @@ function parseNoticeListUrlState(params: SearchParamReader) {
   return {
     keyword: readFirstSearchParam(params, 'q', 'keyword'),
     schoolName: readFirstSearchParam(params, 'school'),
+    schoolMatch: readFirstSearchParam(params, 'school') && params.get('schoolMatch') === 'exact' ? 'exact' : undefined,
     region: readFirstSearchParam(params, 'region', 'province') || '全部',
     majorKeyword: readFirstSearchParam(params, 'major'),
     category: readFirstSearchParam(params, 'category') || '全部',
@@ -234,6 +240,7 @@ function buildNoticeListHref(values: NoticeListFilterValues, page: number, advan
 
   appendSearchParam(params, 'q', values.keyword);
   appendSearchParam(params, 'school', values.schoolName);
+  if (values.schoolName && values.schoolMatch) params.set('schoolMatch', values.schoolMatch);
   appendSearchParam(params, 'region', values.region, '全部');
   appendSearchParam(params, 'major', values.majorKeyword);
   appendSearchParam(params, 'category', values.category, '全部');
@@ -354,6 +361,7 @@ function NoticesPageFallback() {
 }
 
 function NoticesPageContent() {
+  const now = useNoticeTime();
   const searchParams = useSearchParams();
   const initialUrlState = useMemo(() => parseNoticeListUrlState(searchParams), [searchParams]);
   const initialNoticeState = initialUrlState || defaultNoticeListState;
@@ -366,7 +374,13 @@ function NoticesPageContent() {
   const [loadError, setLoadError] = useState('');
   const [keyword, setKeyword] = useState(initialNoticeState.keyword);
   const [debouncedKeyword, setDebouncedKeyword] = useState(initialNoticeState.keyword);
-  const [schoolName, setSchoolName] = useState(initialNoticeState.schoolName);
+  const [{ schoolName, schoolMatch }, setSchool] = useState(() => ({
+    schoolName: initialNoticeState.schoolName,
+    schoolMatch: initialNoticeState.schoolMatch
+  }));
+  function selectSchool(name: string) {
+    setSchool({ schoolName: name, schoolMatch: name ? 'exact' : undefined });
+  }
   const [region, setRegion] = useState(initialNoticeState.region);
   const [majorKeyword, setMajorKeyword] = useState(initialNoticeState.majorKeyword);
   const [debouncedMajorKeyword, setDebouncedMajorKeyword] = useState(initialNoticeState.majorKeyword);
@@ -391,6 +405,7 @@ function NoticesPageContent() {
     () => ({
       keyword,
       schoolName,
+      schoolMatch,
       region,
       majorKeyword,
       category,
@@ -408,6 +423,7 @@ function NoticesPageContent() {
     [
       keyword,
       schoolName,
+      schoolMatch,
       region,
       majorKeyword,
       category,
@@ -439,6 +455,7 @@ function NoticesPageContent() {
     () => ({
       keyword: debouncedKeyword,
       schoolName,
+      schoolMatch,
       region,
       majorKeyword: debouncedMajorKeyword,
       category,
@@ -456,6 +473,7 @@ function NoticesPageContent() {
     [
       debouncedKeyword,
       schoolName,
+      schoolMatch,
       region,
       debouncedMajorKeyword,
       category,
@@ -544,13 +562,17 @@ function NoticesPageContent() {
   const totalPages = visibleResponse?.pagination.totalPages || 1;
   const pagedProjects = visibleResponse?.items || [];
   const visiblePages = getVisiblePages(currentPage, totalPages);
-  const isNoticeLoading = isLoading && !visibleResponse;
-  const categoryOptions = ['全部', ...(visibleResponse?.facets.categories || [])];
-  const disciplineOptions = ['全部', ...(visibleResponse?.facets.disciplines || [])];
-  const regionOptions = ['全部', ...(visibleResponse?.facets.regions || [])];
-  const schoolOptions = ['全部', ...(visibleResponse?.facets.schools || [])];
-  const urgentProjects = (visibleResponse?.sideData.urgentProjects || []).filter(project => getDeadlineLevelFromDate(project.deadlineDate) !== 'expired');
-  const todayUpdates = visibleResponse?.sideData.todaySchoolUpdates || {
+  const isNoticeLoading = (isLoading && !visibleResponse) || filterKey !== apiFilterKey;
+  const facets = searchResponse?.facets;
+  const categoryOptions = ['全部', ...(facets?.categories || [])];
+  const disciplineOptions = ['全部', ...(facets?.disciplines || [])];
+  const regionOptions = ['全部', ...(facets?.regions || [])];
+  const schoolOptions = ['全部', ...(facets?.schools || [])];
+  const urgentProjects = (searchResponse?.sideData.urgentProjects || []).filter(project => {
+    const { tone } = noticeTiming(project, now);
+    return tone === 'urgent' || tone === 'soon';
+  });
+  const todayUpdates = searchResponse?.sideData.todaySchoolUpdates || {
     date: '',
     hasTodayRows: false,
     rows: [] as Array<[string, number]>
@@ -637,16 +659,21 @@ function NoticesPageContent() {
     }
   ];
 
-  function updatePage(nextPage: number | ((currentPage: number) => number)) {
-    setPageState((current) => {
-      const basePage = current.filterKey === filterKey ? current.page : 1;
-      const resolvedPage = typeof nextPage === 'function' ? nextPage(basePage) : nextPage;
+  function changeKeyword(value: string) {
+    setKeyword(value);
+    if (!value) setDebouncedKeyword('');
+  }
 
-      return {
-        filterKey,
-        page: resolvedPage
-      };
-    });
+  function showResults(value: string) {
+    setDebouncedKeyword(value);
+    setDebouncedMajorKeyword(majorKeyword);
+    focusDirectoryResults();
+  }
+
+  function updatePage(page: number) {
+    if (page === currentPage || page < 1 || page > totalPages) return;
+    setPageState({ page, filterKey });
+    focusDirectoryResults();
   }
 
   function rememberNoticeListPosition(event: MouseEvent<HTMLAnchorElement>, noticeId: string, returnHref: string) {
@@ -666,7 +693,9 @@ function NoticesPageContent() {
 
   function resetFilters() {
     setKeyword(defaultNoticeListState.keyword);
-    setSchoolName(defaultNoticeListState.schoolName);
+    setDebouncedKeyword('');
+    setDebouncedMajorKeyword('');
+    selectSchool(defaultNoticeListState.schoolName);
     setRegion(defaultNoticeListState.region);
     setMajorKeyword(defaultNoticeListState.majorKeyword);
     setCategory(defaultNoticeListState.category);
@@ -705,6 +734,7 @@ function NoticesPageContent() {
         return;
       }
 
+      setPublishDate('');
       setFresh(filter.value as FreshFilter);
       setSortBy('updated');
       return;
@@ -748,6 +778,21 @@ function NoticesPageContent() {
     return noticeKind === filter.value;
   }
 
+  const hiddenFilters = [
+    { key: 'school', label: schoolName, clear: () => selectSchool('') },
+    { key: 'region', label: region !== '全部' && region, clear: () => setRegion('全部') },
+    { key: 'date', label: publishDate && `${publishDate} 发布`, clear: () => setPublishDate('') },
+    { key: 'year', label: year !== defaultNoticeListState.year && (year === '全部' ? '全部年份' : year), clear: () => setYear(defaultNoticeListState.year) },
+    { key: 'major', label: majorKeyword.trim(), clear: () => { setMajorKeyword(''); setDebouncedMajorKeyword(''); } },
+    { key: 'category', label: category !== '全部' && category, clear: () => { setCategory('全部'); setDiscipline('全部'); } },
+    { key: 'discipline', label: discipline !== '全部' && discipline, clear: () => setDiscipline('全部') },
+    { key: 'range', label: schoolRange !== '全部' && !quickFilters.some(item => item.kind === 'range' && isQuickFilterActive(item)) && schoolRange, clear: () => setSchoolRange('全部') },
+    { key: 'progress', label: progress !== '全部' && progress !== '报名中' && progress, clear: () => setProgress('全部') },
+    { key: 'deadline', label: deadlineQuick === 'today' && '今天截止', clear: () => setDeadlineQuick('全部') },
+    { key: 'kind', label: noticeKind !== '全部' && !quickFilters.some(item => item.kind === 'noticeKind' && isQuickFilterActive(item)) && noticeKind, clear: () => setNoticeKind('全部') },
+    { key: 'sort', label: sortBy === 'school' && '按学校名称排序', clear: () => setSortBy(defaultNoticeListState.sortBy) }
+  ].filter(item => item.label);
+
   return (
     <SiteShell>
       <section className="page-hero grid gap-6 px-6 py-7 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-center lg:px-8">
@@ -784,6 +829,7 @@ function NoticesPageContent() {
           {projectTypeOptions.map((item) => (
             <button
               key={item}
+              aria-pressed={projectType === item}
               onClick={() => setProjectType((current) => (item === '全部' || current === item ? '全部' : item))}
               className={`relative px-4 py-2 text-sm font-semibold transition ${
                 projectType === item ? 'text-brand' : 'text-slate-500 hover:text-brand'
@@ -791,8 +837,8 @@ function NoticesPageContent() {
             >
               {item}
               <span
-                className={`absolute inset-x-3 -bottom-5 h-0.5 rounded-full bg-brand transition ${
-                  projectType === item ? 'opacity-100' : 'opacity-0'
+                className={`absolute inset-x-3 -bottom-5 h-0.5 rounded-full bg-brand transition motion-safe:duration-200 ${
+                  projectType === item ? 'scale-x-100 opacity-100' : 'scale-x-0 opacity-0'
                 }`}
               />
             </button>
@@ -800,17 +846,19 @@ function NoticesPageContent() {
         </div>
 
         <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_160px]">
-          <label className="flex h-14 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
-            <Search className="h-5 w-5 text-slate-400" />
-            <input
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="搜索学校 / 学院 / 专业关键词"
-              className="min-w-0 flex-1 bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
-            />
-          </label>
+          <DirectorySearch
+            label="搜索通知"
+            placeholder="搜索学校 / 学院 / 专业关键词"
+            value={keyword}
+            onChange={changeKeyword}
+            onSubmit={showResults}
+            className="h-14 rounded-2xl border border-slate-200 bg-white shadow-sm"
+          />
           <button
             type="button"
+            id="notice-advanced-toggle"
+            aria-expanded={advancedOpen}
+            aria-controls={advancedOpen ? 'notice-advanced' : undefined}
             onClick={() => setAdvancedOpen((current) => !current)}
             className="inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-brand px-5 text-sm font-semibold text-white shadow-float transition hover:-translate-y-0.5 hover:bg-brand-deep"
           >
@@ -843,8 +891,28 @@ function NoticesPageContent() {
           </button>
         </div>
 
+        {!advancedOpen && hiddenFilters.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2" data-applied-filters="" role="group" aria-label="已选高级筛选">
+            <span className="text-xs text-slate-500">已选条件</span>
+            {hiddenFilters.map(({key, label, clear}) => (
+              <button key={key} type="button" aria-label={`清除${label}`} onClick={event => {
+                const next = event.currentTarget.nextElementSibling ?? event.currentTarget.previousElementSibling;
+                clear();
+                if (next instanceof HTMLButtonElement) next.focus({preventScroll: true});
+                else document.getElementById('notice-advanced-toggle')?.focus({preventScroll: true});
+              }} className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full bg-brand/10 px-3 text-sm font-medium text-brand hover:bg-brand/15">
+                <span className="truncate">{label}</span><X size={14} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )}
         {advancedOpen ? (
-          <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-3 xl:grid-cols-4">
+          <div id="notice-advanced" className="mt-4 grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-3 xl:grid-cols-4"
+            onKeyDown={event => {
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+              setAdvancedOpen(false);
+              document.getElementById('notice-advanced-toggle')?.focus();
+            }}>
             <FilterSelect label="年份" value={year} onChange={setYear}>
               <option value="2026">2026</option>
               <option value="全部">全部</option>
@@ -875,7 +943,7 @@ function NoticesPageContent() {
               value={region}
               onChange={(value) => {
                 setRegion(value);
-                setSchoolName('');
+                selectSchool('');
               }}
             >
               {regionOptions.map((item) => (
@@ -887,7 +955,7 @@ function NoticesPageContent() {
             <FilterSelect
               label="学校"
               value={schoolName || '全部'}
-              onChange={(value) => setSchoolName(value === '全部' ? '' : value)}
+              onChange={(value) => selectSchool(value === '全部' ? '' : value)}
             >
               {schoolName && !schoolOptions.includes(schoolName) ? <option value={schoolName}>{schoolName}</option> : null}
               {schoolOptions.map((item) => (
@@ -941,6 +1009,13 @@ function NoticesPageContent() {
               <option value="deadline">按截止时间排序</option>
               <option value="school">按学校名称排序</option>
             </FilterSelect>
+            <div className="col-span-full flex justify-end border-t border-slate-100 pt-3">
+              <button type="button" onClick={() => showResults(keyword)}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-deep sm:w-auto">
+                查看{!isNoticeLoading && visibleResponse ? ` ${totalResults.toLocaleString('zh-CN')} 条` : ''}结果
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         ) : null}
         {loadError ? (
@@ -950,27 +1025,30 @@ function NoticesPageContent() {
         ) : null}
       </section>
 
-      <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_330px]">
+      <section id="directory-results" aria-label="通知搜索结果" tabIndex={-1} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="grid content-start gap-4">
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-slate-200 bg-white px-5 py-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-4 text-sm">
-              <span className="font-semibold text-ink">
+              <span role="status" aria-atomic="true" className="font-semibold text-ink">
                 {isNoticeLoading ? '正在加载通知...' : `共 ${totalResults.toLocaleString('zh-CN')} 条结果`}
               </span>
               <span className="text-slate-400">|</span>
               <button
+                aria-pressed={sortBy === 'publish'}
                 onClick={() => setSortBy('publish')}
                 className={sortBy === 'publish' ? 'font-semibold text-brand' : 'text-slate-500 hover:text-brand'}
               >
                 按发布时间排序
               </button>
               <button
+                aria-pressed={sortBy === 'updated'}
                 onClick={() => setSortBy('updated')}
                 className={sortBy === 'updated' ? 'font-semibold text-brand' : 'text-slate-500 hover:text-brand'}
               >
                 按最新更新排序
               </button>
               <button
+                aria-pressed={sortBy === 'deadline'}
                 onClick={() => setSortBy('deadline')}
                 className={sortBy === 'deadline' ? 'font-semibold text-brand' : 'text-slate-500 hover:text-brand'}
               >
@@ -1002,7 +1080,7 @@ function NoticesPageContent() {
               const daysLeft = getDaysLeft(project);
               const city = getNoticeCityTag(project);
               const deadlineLevel = getDeadlineLevelFromDate(project.deadlineDate);
-              const highlighted = currentPage === 1 && index === 0 && deadlineLevel !== 'expired';
+              const highlighted = currentPage === 1 && index === 0 && ['soon', 'urgent'].includes(noticeTiming(project, now).tone);
               const returnHref = buildNoticeListHref(filterValues, currentPage, advancedOpen, project.id);
               const detailHref = buildNoticeDetailHref(project.id, returnHref);
 
@@ -1057,7 +1135,7 @@ function NoticesPageContent() {
                         ) : null}
                       </div>
                       <div className="mt-3 flex h-7 flex-nowrap gap-2 overflow-hidden">
-                        {getNoticeCardTags(project).map((item) => (
+                        {noticeLabels(getNoticeCardTags(project)).map((item) => (
                           <span
                             key={item}
                             className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500"
@@ -1085,7 +1163,7 @@ function NoticesPageContent() {
                           查看详情
                           <ArrowRight className="h-4 w-4" />
                         </Link>
-                        <ApplicationActionButton projectId={project.id} variant="secondary" label="加入申请表" />
+                        <ApplicationActionButton projectId={project.id} variant="secondary" label="加入申请表" contextTitle={normalizeNoticeTitle(project.projectName, 160)} />
                       </div>
                     </div>
                   </div>
@@ -1096,14 +1174,18 @@ function NoticesPageContent() {
 
           {!isNoticeLoading && !pagedProjects.length ? (
             <div className="rounded-[24px] border border-dashed border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500">
-              当前筛选条件下没有匹配通知，建议减少筛选条件或换一个关键词。
+              <p>{loadError && !visibleResponse ? '暂时无法读取通知' : '没有符合当前条件的通知'}</p>
+              <button type="button" className="mt-3 min-h-11 rounded-xl bg-brand/10 px-4 font-semibold text-brand hover:bg-brand/15"
+                onClick={loadError && !visibleResponse ? refreshLatestNotices : resetFilters}>
+                {loadError && !visibleResponse ? '重新加载' : '清除条件，查看全部通知'}
+              </button>
             </div>
           ) : null}
 
           {!isNoticeLoading && totalResults > 0 && totalPages > 1 ? (
             <div className="flex flex-wrap items-center justify-center gap-3 rounded-[22px] bg-white px-5 py-5 shadow-sm">
               <button
-                onClick={() => updatePage((current) => Math.max(1, current - 1))}
+                aria-label="上一页" onClick={() => updatePage(currentPage - 1)}
                 disabled={currentPage === 1}
                 className="inline-flex h-11 items-center gap-2 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-45"
               >
@@ -1113,6 +1195,7 @@ function NoticesPageContent() {
               {visiblePages.map((pageNumber, index) => (
                 <button
                   key={`${pageNumber}-${index}`}
+                  aria-current={currentPage === pageNumber ? 'page' : undefined}
                   onClick={() => updatePage(pageNumber)}
                   className={`h-11 min-w-11 rounded-xl px-4 text-sm font-semibold ${
                     currentPage === pageNumber ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700'
@@ -1123,7 +1206,7 @@ function NoticesPageContent() {
               ))}
 
               <button
-                onClick={() => updatePage((current) => Math.min(totalPages, current + 1))}
+                aria-label="下一页" onClick={() => updatePage(currentPage + 1)}
                 disabled={currentPage === totalPages}
                 className="inline-flex h-11 items-center gap-2 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-45"
               >
@@ -1134,7 +1217,7 @@ function NoticesPageContent() {
         </div>
 
         <aside className="grid content-start gap-5">
-          <SideCard title="截止提醒" icon={BellRing}>
+          <SideCard href="/deadlines" title="截止提醒" icon={BellRing}>
             <div className="grid gap-4">
               {isNoticeLoading ? (
                 <SideLoadingRows />
@@ -1167,7 +1250,7 @@ function NoticesPageContent() {
             </div>
           </SideCard>
 
-          <SideCard title={visibleResponse?.metadataStale ? '最近更新' : '今日更新'} icon={RefreshCw}>
+          <SideCard href={todayUpdates.date ? `/notices?date=${encodeURIComponent(todayUpdates.date)}` : "/notices?sort=updated"} title={visibleResponse?.metadataStale ? '最近更新' : '今日更新'} icon={RefreshCw}>
             <div className="grid gap-3">
               {(!todayUpdates.hasTodayRows || visibleResponse?.metadataStale) && todayUpdates.date ? (
                 <div className="rounded-2xl bg-slate-50 px-4 py-3 text-xs leading-6 text-slate-500">
@@ -1189,7 +1272,7 @@ function NoticesPageContent() {
             </div>
           </SideCard>
 
-          <SideCard title="整理说明" icon={Lightbulb}>
+          <SideCard href="/disclaimer" title="整理说明" icon={Lightbulb}>
             <p className="text-sm leading-7 text-slate-600">
               寻鹿会持续整理保研通知，提取学校、学院、项目阶段、截止时间和报名入口，帮助你更快判断下一步。
             </p>
@@ -1199,7 +1282,7 @@ function NoticesPageContent() {
             </Link>
           </SideCard>
 
-          <SideCard title="使用提醒" icon={ShieldCheck}>
+          <SideCard href="/guide" title="使用提醒" icon={ShieldCheck}>
             <div className="grid gap-3 text-sm leading-7 text-slate-600">
               <div className="rounded-2xl bg-slate-50 px-4 py-3">
                 <span className="font-semibold text-ink">先看重点：</span>
@@ -1266,6 +1349,7 @@ function FilterSelect({
     <label className="block">
       <span className="mb-2 block text-xs font-semibold text-slate-500">{label}</span>
       <select
+        aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className="soft-input h-12 w-full rounded-xl px-4 text-sm font-semibold text-slate-700 outline-none"
@@ -1277,10 +1361,12 @@ function FilterSelect({
 }
 
 function SideCard({
+  href,
   title,
   icon: Icon,
   children
 }: {
+  href: string;
   title: string;
   icon: ComponentType<{ className?: string }>;
   children: ReactNode;
@@ -1294,7 +1380,7 @@ function SideCard({
           </span>
           <h2 className="text-lg font-semibold text-ink">{title}</h2>
         </div>
-        <Link href="/notices" className="text-xs font-semibold text-slate-400 hover:text-brand">
+        <Link href={href} className="text-xs font-semibold text-slate-400 hover:text-brand">
           更多
         </Link>
       </div>

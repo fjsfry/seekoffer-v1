@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { NoticeReturnLink } from '@/components/notice-return-link';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
 import { NoticeDetailView } from '@/components/notice-detail-view';
 import { PageSectionTitle } from '@/components/page-section-title';
@@ -12,11 +12,9 @@ import type { PublicNoticeProject } from '@/lib/application-model';
 
 export function NoticeDetailPageContent({
   id,
-  returnHref = '/notices',
   initialProject = null
 }: {
   id: string;
-  returnHref?: string;
   initialProject?: PublicNoticeProject | null;
 }) {
   const [remoteState, setRemoteState] = useState<{
@@ -75,7 +73,7 @@ export function NoticeDetailPageContent({
   if (!id) {
     return (
       <DetailShell title="没有找到通知编号" subtitle="当前链接缺少通知编号，请返回通知库重新选择一条通知。">
-        <EmptyDetailState href={returnHref} label="返回通知库" />
+        <EmptyDetailState label="返回通知库" />
       </DetailShell>
     );
   }
@@ -98,14 +96,14 @@ export function NoticeDetailPageContent({
   if (!project) {
     return (
       <DetailShell title="通知详情暂不可用" subtitle={message || '这条通知暂时无法打开。'}>
-        <EmptyDetailState href={returnHref} label="返回通知库" state={remoteState.state} />
+        <EmptyDetailState label="返回通知库" state={remoteState.state} />
       </DetailShell>
     );
   }
 
   return (
-    <SiteShell>
-      <NoticeDetailView project={project} returnHref={returnHref} />
+    <SiteShell compact>
+      <NoticeDetailView project={project} />
     </SiteShell>
   );
 }
@@ -130,11 +128,9 @@ function DetailShell({
 }
 
 function EmptyDetailState({
-  href,
   label,
   state = 'empty'
 }: {
-  href: string;
   label: string;
   state?: 'empty' | 'error';
 }) {
@@ -144,14 +140,14 @@ function EmptyDetailState({
   return (
     <section className={`desktop-notice-detail-state ${stateClassName} surface-card rounded-[34px] p-8`}>
       <div className="desktop-notice-detail-state-content flex flex-col items-center justify-center gap-5 text-center">
-        <p className="max-w-xl text-sm leading-7 text-slate-600">你可以返回通知库查看其他项目。</p>
-        <Link
-          href={href}
+        <p className="max-w-xl text-sm leading-7 text-slate-600">返回上一页，查看其他项目。</p>
+        <NoticeReturnLink
+          homeLabel={<>返回首页<ArrowRight className="h-4 w-4" aria-hidden="true" /></>}
           className="desktop-notice-detail-state-action inline-flex items-center gap-2 rounded-2xl bg-brand px-5 py-3 text-sm font-semibold text-white shadow-float transition hover:-translate-y-0.5 hover:bg-brand-deep"
         >
           {label}
           <ArrowRight className="h-4 w-4" />
-        </Link>
+        </NoticeReturnLink>
       </div>
     </section>
   );

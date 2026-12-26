@@ -1,5 +1,7 @@
 'use client';
 
+import { DirectorySearch, focusDirectoryResults } from '@/components/directory-search';
+
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -11,7 +13,6 @@ import {
   Filter,
   Flame,
   RotateCcw,
-  Search,
   Trophy,
   ChevronLeft,
   ChevronRight
@@ -176,15 +177,14 @@ export default function CompetitionsPage() {
         </div>
 
         <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px]">
-          <label className="relative block">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-            <input
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="搜索赛事名称、简称、类别或主办方"
-              className="h-12 w-full rounded-2xl border border-slate-100 bg-white pl-12 pr-4 text-sm font-semibold text-ink outline-none transition placeholder:text-slate-400 focus:border-brand/35 focus:ring-4 focus:ring-brand/8"
-            />
-          </label>
+          <DirectorySearch
+            label="搜索竞赛"
+            placeholder="搜索赛事名称、简称、类别或主办方"
+            value={keyword}
+            onChange={setKeyword}
+            onSubmit={focusDirectoryResults}
+            className="h-12 rounded-2xl border border-slate-100 bg-white"
+          />
           <div className="rounded-2xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-sm font-semibold text-slate-600">
             当前显示 <span className="text-brand">{filteredItems.length}</span>
             <span className="mx-1 text-slate-300">/</span>
@@ -248,14 +248,14 @@ export default function CompetitionsPage() {
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <section id="directory-results" tabIndex={-1} aria-label="竞赛搜索结果" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredItems.length ? (
           pageItems.map((item) => <CompetitionCard key={item.id} item={item} />)
         ) : (
           <div className="surface-card rounded-[28px] px-6 py-12 text-center md:col-span-2 xl:col-span-3">
             <Trophy className="mx-auto h-9 w-9 text-slate-300" />
             <h3 className="mt-4 text-lg font-semibold text-ink">没有匹配的竞赛</h3>
-            <p className="mt-2 text-sm leading-7 text-slate-500">可以清空关键词，或放宽级别、类别筛选。</p>
+            <button type="button" onClick={resetFilters} className="mt-3 min-h-11 rounded-xl bg-brand/10 px-4 text-sm font-semibold text-brand hover:bg-brand/15">清除条件，查看全部竞赛</button>
           </div>
         )}
       </section>
@@ -266,10 +266,10 @@ export default function CompetitionsPage() {
             第 {currentPage} / {pageCount} 页，当前显示 {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredItems.length)} 条
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} className="inline-flex h-10 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 disabled:opacity-40">
+            <button type="button" disabled={currentPage === 1} onClick={() => { setCurrentPage(currentPage - 1); focusDirectoryResults(); }} className="inline-flex h-10 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 disabled:opacity-40">
               <ChevronLeft className="h-4 w-4" />上一页
             </button>
-            <button type="button" disabled={currentPage === pageCount} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))} className="inline-flex h-10 items-center gap-1 rounded-xl bg-brand px-3 text-sm font-semibold text-white disabled:opacity-40">
+            <button type="button" disabled={currentPage === pageCount} onClick={() => { setCurrentPage(currentPage + 1); focusDirectoryResults(); }} className="inline-flex h-10 items-center gap-1 rounded-xl bg-brand px-3 text-sm font-semibold text-white disabled:opacity-40">
               下一页<ChevronRight className="h-4 w-4" />
             </button>
           </div>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-a+mgkIB4gW4Kb5SpsOZhDa6eaL9PTJVMbNJTY8TGgNQ='; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<title>完成插件登录 · 寻鹿闪填</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.75 "Segoe UI","Microsoft YaHei",sans-serif;background:#eff6f2;color:#193a34;padding:18px}
+main{width:min(580px,100%);background:#fff;border:1px solid #d8e7df;padding:clamp(24px,6vw,46px);border-radius:20px;box-shadow:0 12px 45px #1443340a}
+.brand{font-weight:700;letter-spacing:.05em;color:#11674f;display:flex;align-items:center;gap:10px}
+h1{font-size:clamp(23px,4.5vw,30px);line-height:1.42;margin:26px 0 12px}
+p{margin:10px 0}
+#hint{background:#eaf6ef;padding:15px 18px;border-radius:10px;margin:20px 0;color:#145740}
+small{display:block;border-top:1px solid #e0ebe5;margin-top:24px;padding-top:16px;color:#516961;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<div class="brand"><svg aria-hidden="true" width="30" height="32" viewBox="0 0 32 32" fill="none" stroke="#11674f" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m3 3 2 7 7 5M9 3l1 10m19-10-2 7-7 5m3-12-1 10M6 19l10-6 10 6-10 6zM9 21v4l7 4 7-4v-4"/></svg>寻鹿闪填</div>
+<section role="status" aria-live="polite">
+<h1 id="title">请从插件发起登录</h1>
+<p id="detail">打开寻鹿闪填的“设置与安全”，点击“通过寻鹿授权登录”。请保留插件设置页。</p>
+<p id="hint">如果刷新或重新打开了此页，请关掉这个标签页，再从插件重新登录。</p>
+</section>
+<small>仅在本人发起登录后操作。不要复制或分享登录链接。此页不会要求填写密码、验证码或保险箱口令。</small>
+<noscript>请在支持 JavaScript 的浏览器中重新发起授权。</noscript>
+</main>
+<script>
+(() => {
+  'use strict';
+  const route = '/auth/extension-callback/';
+  let query = location.search;
+  const validPage = top === self && location.origin === 'https://www.seekoffer.com.cn'
+    && location.pathname === route && !location.hash && query.length <= 16384;
+  history.replaceState(null, '', route);
+  if (!validPage || !query) return;
+  const params = new URLSearchParams(query);
+  const one = key => params.getAll(key).length === 1 && !!params.get(key);
+  const show = (title, detail, hint) => {
+    document.querySelector('#title').textContent = title;
+    document.querySelector('#detail').textContent = detail;
+    document.querySelector('#hint').textContent = hint;
+  };
+  if (!one('state') || !/^[A-Za-z0-9_-]{43}$/.test(params.get('state'))
+    || (params.has('iss') && (!one('iss') || params.get('iss') !== 'https://clerk.seekoffer.com.cn'))
+    || !one('code') || params.has('error')) {
+    show('登录未完成', '没有可交给插件的有效授权。', '请关闭这个标签页并从插件重新登录。');
+    return;
+  }
+  const state = params.get('state');
+  params.delete('code');
+  show('最后一步，点击寻鹿闪填图标', '请留在这个标签页，点击浏览器工具栏的寻鹿闪填图标。插件会核对授权，并自动切回设置页。', '也可以按 Alt+Shift+B。若未固定图标，请从浏览器的扩展菜单选择“寻鹿闪填”。');
+  const clear = () => { query = ''; };
+  const expiry = setTimeout(() => {
+    clear();
+    show('本次登录已超时', '授权信息已清除。', '请关闭此页，从插件重新登录。');
+  }, 600000);
+  window.addEventListener('pagehide', clear, {once:true});
+  Object.defineProperty(window, 'takeSeekofferCallback', {value(expectedState) {
+    if (!query || expectedState !== state) return null;
+    const result = query;
+    clear();
+    clearTimeout(expiry);
+    show('授权已交回插件', '请在插件设置页核对登录结果和会员状态。', '如果没有自动切换，请回到原来的“设置与安全”标签页。');
+    return result;
+  }});
+})();
+</script>
+</body>
+</html>

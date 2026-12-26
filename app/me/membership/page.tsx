@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useUserSessionState } from '@/hooks/use-user-session';
 import { Crown } from 'lucide-react';
 import { SiteShell } from '@/components/site-shell';
 import { useProEntitlement } from '@/hooks/use-pro-entitlement';
@@ -10,6 +12,21 @@ import s from '@/components/pro/pro.module.css';
 
 export default function MembershipPage() {
   const resource = useProEntitlement(), data = resource.data;
+  const { session, ready } = useUserSessionState();
+  const accountId = ready && resource.ownerKey && session?.loggedIn ? session.userId : null;
+  const [reference, setReference] = useState<{ owner: string; label: string } | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    if (accountId && globalThis.crypto?.subtle) {
+      const input = new TextEncoder().encode('seekoffer-account-display-v1:' + accountId.toLowerCase());
+      void crypto.subtle.digest('SHA-256', input).then(bytes => {
+        if (disposed) return;
+        const label = Array.from(new Uint8Array(bytes).slice(0, 6), n => n.toString(16).padStart(2, '0')).join('').toUpperCase();
+        setReference({ owner: accountId, label });
+      }).catch(() => {});
+    }
+    return () => { disposed = true; };
+  }, [accountId]);
   return <SiteShell><div className={s.page}>
     <PageHead title="我的会员" subtitle="查看当前方案、有效期与使用额度。"
       action={resource.state === 'ready' ? <button className={s.secondary} onClick={() => void resource.refresh()}>刷新</button> : undefined} />
@@ -21,8 +38,9 @@ export default function MembershipPage() {
           <div className={`${s.membershipSummary} ${s.membershipPanel}`}>
             <div><div className={s.membershipName}><strong>{data.state === 'free' ? '免费版' : '寻鹿 Pro'}</strong>
               {data.state !== 'free' ? <span className={s.badge}>{membershipLabel(data)}</span> : null}</div>
-              <p>{membershipDescription(data)}</p></div>
-            <div className={s.actions}><Crown className={s.memberCrown} size={42} strokeWidth={1} aria-hidden="true" /><Link className={s.secondary} href="/pro/#plans">查看方案</Link></div>
+              <p>{membershipDescription(data)}</p>
+              {accountId && reference?.owner === accountId ? <p className={s.small}>账号核对码 {reference.label} · 可与寻鹿闪填的“会员与权益”对照</p> : null}</div>
+            <div className={s.actions}><Crown className={s.memberCrown} size={42} strokeWidth={1} aria-hidden="true" /></div>
           </div>
         </section>
         <section className={s.settingsSection}>

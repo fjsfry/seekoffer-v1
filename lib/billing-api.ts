@@ -10,15 +10,46 @@ import { normalizeBillingCatalog, normalizeMembership, normalizeBillingOrder, no
 export * from './pro-contract';
 export const FREE_FILL_SESSION_LIMIT = 3;
 export type FillSessionAuthorizationResponse = { authorization: { token: string; verificationUrl: string; expiresAt: string }; fillUsage: BillingFillUsage };
+export type FillBridgeGrantV1 = {
+  protocol: 'seekoffer-fill/v1';
+  grantId: string;
+  userIdHash: string;
+  applicationId: string;
+  schoolId?: string;
+  departmentId?: string;
+  fieldIds: string[];
+  issuedAt: string;
+  expiresAt: string;
+  nonce: string;
+};
+const boundFillErrorMessages: Record<string, string> = {
+  account_context_changed: '登录账号已变化，请重新核对申请与字段后再发送。',
+  fill_authorization_maintenance: '主站字段发送服务正在更新，请稍后重试。插件本地建档与填写仍可使用。',
+  migration_read_only: '主站正在维护，请稍后重新发送。插件本地建档与填写仍可使用。',
+  fill_request_conflict: '本次授权已创建，请重新确认后发起新授权。',
+  invalid_fill_session: '本次安全授权无效，请重新确认申请与字段后再发送。',
+  fill_session_grant_mismatch: '本次授权与确认内容不一致，请重新确认申请与字段后再发送。',
+  fill_session_rate_or_conflict: '请求过于频繁或当前状态已变化，请稍等一分钟，再重新核对并发送。',
+  fill_limit_reached: '本月资料传入次数已用完。',
+  fill_session_rate_limited: '操作太频繁，请稍等一分钟再试。',
+  fill_session_expired: '本次安全授权已过期，请回到寻鹿重新发送字段。',
+  fill_session_invalid_token: '本次安全授权无效，请回到寻鹿重新发送字段。',
+  fill_session_already_consumed: '本次字段已发送，请直接打开插件使用。',
+  fill_session_account_mismatch: '主站与插件登录账号不一致，请切换为同一账号后重试。',
+  fill_session_invalid_grant: '本次申请授权无效，请重新确认申请与字段后再发送。',
+  fill_session_bound_grant_required: '本次授权缺少账号绑定，请更新插件并重新发送字段。',
+  fill_session_application_not_found: '当前申请已失效或不属于此账号，请重新选择申请。',
+  fill_session_duplicate_request: '本次授权已创建，请重新确认后发起新授权。',
+};
 export class BillingApiError extends Error {
   constructor(public code: string, public status: number, public traceId = '') {
-    super(code === 'AUTH_REQUIRED' || status === 401 ? '登录状态已失效，请重新登录。'
+    super((Object.hasOwn(boundFillErrorMessages, code.toLowerCase()) ? boundFillErrorMessages[code.toLowerCase()] : undefined) || (code === 'AUTH_REQUIRED' || status === 401 ? '登录状态已失效，请重新登录。'
       : code === 'PAYMENT_CONFIGURATION_PENDING' || code === 'PURCHASES_PAUSED' ? '暂时无法购买 Pro，你仍可使用现有功能。'
       : code === 'CATALOG_CHANGED' ? '方案信息已更新，请重新核对。'
       : code === 'ORDER_OUTCOME_UNKNOWN' ? '订单结果正在确认，请勿重复付款。请查看已有订单或联系客服。'
       : code === 'FILL_LIMIT_REACHED' ? '本月资料传入次数已用完。'
       : status === 404 ? '未找到这笔订单，请确认当前登录账号。'
-      : '暂时无法读取信息，请重试。');
+      : '暂时无法读取信息，请重试。'));
     this.name = 'BillingApiError';
   }
 }
@@ -99,7 +130,40 @@ export async function createBillingOrder(planId: string, provider: BillingProvid
     catalogVersion: options.catalogVersion, termsVersion: options.termsVersion }, { ownerKey: options.ownerKey }) as { order: unknown };
   return normalizeBillingOrder(response.order);
 }
-export async function prepareBillingFillSession(requestId: string, fieldCount: number) {
-  return invokeBillingApi({ action: 'prepare-fill-session', requestId, fieldCount }) as Promise<FillSessionAuthorizationResponse>;
+export async function prepareBillingFillSession(requestId: string, grant: FillBridgeGrantV1, options: { ownerKey?: string; signal?: AbortSignal } = {}) {
+  // Deliberately copy only capability metadata. Form values and extra caller
+  // properties must never cross the billing boundary.
+  const response = await invokeBillingApi({
+    action: 'prepare-fill-session',
+    requestId,
+    grant: {
+      protocol: grant.protocol,
+      grantId: grant.grantId,
+      userIdHash: grant.userIdHash,
+      applicationId: grant.applicationId,
+      ...(grant.schoolId === undefined ? {} : { schoolId: grant.schoolId }),
+      ...(grant.departmentId === undefined ? {} : { departmentId: grant.departmentId }),
+      fieldIds: [...grant.fieldIds],
+      issuedAt: grant.issuedAt,
+      expiresAt: grant.expiresAt,
+      nonce: grant.nonce
+    }
+  }, options) as FillSessionAuthorizationResponse;
+  const authorization = response?.authorization;
+  if (!authorization || typeof authorization !== 'object'
+    || typeof authorization.token !== 'string' || !/^[A-Za-z0-9_-]{40,64}$/.test(authorization.token)
+    || authorization.verificationUrl !== 'https://migration.seekoffer.com.cn/v1/me/billing'
+    || authorization.expiresAt !== grant.expiresAt
+    || !Number.isFinite(Date.parse(authorization.expiresAt)) || Date.parse(authorization.expiresAt) <= Date.now()) {
+    throw new BillingApiError('fill_session_bound_grant_required', 503);
+  }
+  return {
+    authorization: {
+      token: authorization.token,
+      verificationUrl: authorization.verificationUrl,
+      expiresAt: authorization.expiresAt
+    },
+    fillUsage: response.fillUsage
+  };
 }
 export function clearBillingEntitlementCache() { membershipCache.clear(); publishMembership(emptyMembershipSnapshot); }
